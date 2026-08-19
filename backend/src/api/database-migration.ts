@@ -7,7 +7,7 @@ import cpfpRepository from '../repositories/CpfpRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 114;
+  private static currentVersion = 119;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1256,24 +1256,32 @@ class DatabaseMigration {
       await this.updateToSchemaVersion(111);
     }
 
-    if (databaseSchemaVersion < 112) {
-      await this.$executeQuery(this.getCreateFlagsValuesTableQuery(), await this.$checkIfTableExists('flag_values'));
-      await this.updateToSchemaVersion(112);
+    if (databaseSchemaVersion < 115 && isBitcoin === true) {
+      // Upstream databases through version 114 may still need the fork's version 112 header upgrade.
+      const [columns] = await this.$executeQuery(`
+        SELECT CHARACTER_MAXIMUM_LENGTH AS length FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'blocks' AND COLUMN_NAME = 'header'
+      `, true);
+      if (Number(columns[0].length) < 500) {
+        await this.$executeQuery('ALTER TABLE `blocks` MODIFY `header` varchar(500) NOT NULL');
+      }
+      if (databaseSchemaVersion < 112) {
+        await this.updateToSchemaVersion(112);
+      }
     }
 
     if (databaseSchemaVersion < 113) {
-      await this.$executeQuery('ALTER TABLE `blocks` ADD coinbase_bip_54 TINYINT(1) NULL DEFAULT NULL');
+      await this.$executeQuery(this.getCreateFlagsValuesTableQuery(), await this.$checkIfTableExists('flag_values'));
       await this.updateToSchemaVersion(113);
     }
 
     if (databaseSchemaVersion < 114) {
-      await this.$executeQuery(`INSERT IGNORE INTO state VALUES ('last_bitcoin_block_scanned', 0, NULL)`);
-      if (config.MEMPOOL.NETWORK === 'liquid') {
-        const [stateRows]: any[] = await DB.query(`SELECT name, number FROM state WHERE name = 'last_bitcoin_block_audit'`);
-        const lastBlockAudit = Number(stateRows?.find((row: any) => row.name === 'last_bitcoin_block_audit')?.number ?? 0);
-        if (lastBlockAudit > 966051) {
-          await this.$executeQuery(`UPDATE state SET number = 966051 WHERE name = 'last_bitcoin_block_scanned'`);
-        }
+      const [columns] = await this.$executeQuery(`
+        SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'blocks' AND COLUMN_NAME = 'coinbase_bip_54'
+      `, true);
+      if (columns.length === 0) {
+        await this.$executeQuery('ALTER TABLE `blocks` ADD coinbase_bip_54 TINYINT(1) NULL DEFAULT NULL');
       }
       await this.updateToSchemaVersion(114);
     }
@@ -1367,6 +1375,18 @@ class DatabaseMigration {
     const transactionQueries: string[] = [];
     for (const query of this.getMigrationQueriesFromVersion(version)) {
       transactionQueries.push(query);
+    }
+
+    // Run the upstream Liquid scan cursor migration after the fork's schema migrations.
+    if (version < 119) {
+      let scanStart = 0;
+      if (config.MEMPOOL.NETWORK === 'liquid') {
+        const [stateRows] = await this.$executeQuery(`SELECT number FROM state WHERE name = 'last_bitcoin_block_audit'`, true);
+        if (Number(stateRows[0]?.number ?? 0) > 966051) {
+          scanStart = 966051;
+        }
+      }
+      transactionQueries.push(`INSERT IGNORE INTO state VALUES ('last_bitcoin_block_scanned', ${scanStart}, NULL)`);
     }
 
     logger.notice(`MIGRATIONS: ${version > 0 ? 'Upgrading' : 'Initializing'} database schema version number to ${DatabaseMigration.currentVersion}`);
