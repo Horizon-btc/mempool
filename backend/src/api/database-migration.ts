@@ -8,7 +8,7 @@ import { INDEXING_PRESETS } from '../repositories/FlagValueRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 119;
+  private static currentVersion = 122;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1287,24 +1287,34 @@ class DatabaseMigration {
       await this.updateToSchemaVersion(114);
     }
 
-    if (databaseSchemaVersion < 115) {
-      await this.$executeQuery('ALTER TABLE `blocks` ADD INDEX `reward_stats` (`stale`, `height`, `reward`, `fees`, `tx_count`), DROP INDEX `stale`');
-      await this.updateToSchemaVersion(115);
-    }
+    // Upstream and the fork used versions 115 and 116 for different migrations.
+    if (databaseSchemaVersion < 122) {
+      const [indexes] = await this.$executeQuery("SHOW INDEX FROM blocks WHERE Key_name = 'reward_stats'", true);
+      if (!indexes.length) {
+        await this.$executeQuery('ALTER TABLE `blocks` ADD INDEX `reward_stats` (`stale`, `height`, `reward`, `fees`, `tx_count`), DROP INDEX `stale`');
+      }
 
-    // version flag_values rows and reindex Goggles flags from the first known post-quantum transaction
-    // (mainnet 938265: Binohash PoC, testnet4 161350: PQB)
-    if (databaseSchemaVersion < 116) {
-      await this.$executeQuery('ALTER TABLE `flag_values` ADD version INT NOT NULL DEFAULT 1');
-      const firstPostQuantumHeight = { mainnet: 938265, testnet4: 161350 }[config.MEMPOOL.NETWORK];
-      if (firstPostQuantumHeight) {
-        await this.$executeQuery(`UPDATE blocks_summaries SET version = 0 WHERE height >= ${firstPostQuantumHeight};`);
-        for (const preset of INDEXING_PRESETS) {
-          const startHeight = Math.floor(firstPostQuantumHeight / preset.bucketSize) * preset.bucketSize;
-          await this.$executeQuery(`UPDATE flag_values SET version = 0 WHERE bucket_size = '${preset.bucketSize}' AND start_height >= ${startHeight};`);
+      const [flags] = await this.$executeQuery("SHOW COLUMNS FROM flag_values LIKE 'version'", true);
+      if (!flags.length) {
+        await this.$executeQuery('ALTER TABLE `flag_values` ADD version INT NOT NULL DEFAULT 1');
+        const firstPostQuantumHeight = { mainnet: 938265, testnet4: 161350 }[config.MEMPOOL.NETWORK];
+        if (firstPostQuantumHeight) {
+          await this.$executeQuery(`UPDATE blocks_summaries SET version = 0 WHERE height >= ${firstPostQuantumHeight};`);
+          for (const preset of INDEXING_PRESETS) {
+            const startHeight = Math.floor(firstPostQuantumHeight / preset.bucketSize) * preset.bucketSize;
+            await this.$executeQuery(`UPDATE flag_values SET version = 0 WHERE bucket_size = '${preset.bucketSize}' AND start_height >= ${startHeight};`);
+          }
         }
       }
-      await this.updateToSchemaVersion(116);
+
+      const [datum] = await this.$executeQuery("SHOW COLUMNS FROM pools LIKE 'datum'", true);
+      if (!datum.length) {
+        await this.$executeQuery('ALTER TABLE `pools` ADD datum TINYINT(1) NOT NULL DEFAULT 0');
+      }
+    }
+
+    if (databaseSchemaVersion < 115) {
+      await this.updateToSchemaVersion(115);
     }
   }
 

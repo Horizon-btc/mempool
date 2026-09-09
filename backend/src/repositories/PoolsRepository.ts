@@ -15,7 +15,7 @@ class PoolsRepository {
    * @asyncUnsafe
    */
   public async $getPools(connection?: PoolConnection): Promise<PoolTag[]> {
-    const [rows] = await DB.query('SELECT id, unique_id as uniqueId, name, addresses, regexes, slug FROM pools', undefined, 'debug', connection);
+    const [rows] = await DB.query('SELECT id, unique_id as uniqueId, name, addresses, regexes, slug, datum FROM pools', undefined, 'debug', connection);
     return <PoolTag[]>rows;
   }
 
@@ -234,8 +234,8 @@ class PoolsRepository {
     try {
       await DB.query(`
         INSERT INTO pools
-        SET name = ?, link = ?, addresses = ?, regexes = ?, slug = ?, unique_id = ?`,
-        [pool.name, pool.link, JSON.stringify(pool.addresses), JSON.stringify(pool.regexes), slug, pool.id], 'debug', connection
+        SET name = ?, link = ?, addresses = ?, regexes = ?, slug = ?, unique_id = ?, datum = ?`,
+        [pool.name, pool.link, JSON.stringify(pool.addresses), JSON.stringify(pool.regexes), slug, pool.id, pool.datum ? 1 : 0], 'debug', connection
       );
     } catch (e: any) {
       logger.err(`Cannot insert new mining pool into db. Reason: ` + (e instanceof Error ? e.message : e));
@@ -305,6 +305,27 @@ class PoolsRepository {
       );
     } catch (e: any) {
       logger.err(`Cannot update mining pool id ${dbId}. Reason: ` + (e instanceof Error ? e.message : e));
+      throw e;
+    }
+  }
+
+  /**
+   * Update whether an existing mining pool builds its templates with DATUM
+   *
+   * @param dbId
+   * @param datum
+   * @asyncUnsafe
+   */
+  public async $updateMiningPoolDatum(dbId: number, datum: boolean, connection?: PoolConnection): Promise<void> {
+    try {
+      await DB.query(`
+        UPDATE pools
+        SET datum = ?
+        WHERE id = ?`,
+        [datum ? 1 : 0, dbId], 'debug', connection
+      );
+    } catch (e: any) {
+      logger.err(`Cannot update DATUM flag for mining pool id ${dbId}. Reason: ` + (e instanceof Error ? e.message : e));
       throw e;
     }
   }
