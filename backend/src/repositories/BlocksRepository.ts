@@ -39,6 +39,7 @@ interface DatabaseBlock {
   poolId: number;
   poolName: string;
   poolSlug: string;
+  poolDatum: boolean;
   avgFee: number;
   avgFeeRate: number;
   coinbaseRaw: string;
@@ -89,6 +90,7 @@ const BLOCK_DB_FIELDS = `
   pools.unique_id AS poolId,
   pools.name AS poolName,
   pools.slug AS poolSlug,
+  pools.datum AS poolDatum,
   blocks.avg_fee AS avgFee,
   blocks.avg_fee_rate AS avgFeeRate,
   blocks.coinbase_raw AS coinbaseRaw,
@@ -628,7 +630,8 @@ class BlocksRepository {
           UNIX_TIMESTAMP(blocks.first_seen) AS firstSeen,
           pools.unique_id AS poolId,
           pools.name AS poolName,
-          pools.slug AS poolSlug
+          pools.slug AS poolSlug,
+          pools.datum AS poolDatum
         FROM blocks
         JOIN pools ON blocks.pool_id = pools.id
         WHERE ${conditions.join(' OR ')}`,
@@ -649,7 +652,7 @@ class BlocksRepository {
             id: row.poolId,
             name: row.poolName,
             slug: row.poolSlug,
-            minerNames: this.getPoolMinerNames(row.poolName, row.coinbaseRaw),
+            minerNames: this.getPoolMinerNames(row.poolDatum, row.poolName, row.coinbaseRaw),
           },
           firstSeen: this.parseFirstSeen(row.firstSeen),
         },
@@ -1368,7 +1371,7 @@ class BlocksRepository {
       }
     }
 
-    extras.pool.minerNames = this.getPoolMinerNames(extras.pool.name, extras.coinbaseRaw);
+    extras.pool.minerNames = this.getPoolMinerNames(dbBlk.poolDatum, extras.pool.name, extras.coinbaseRaw);
 
     blk.extras = <BlockExtension>extras;
     return <BlockExtended>blk;
@@ -1382,8 +1385,8 @@ class BlocksRepository {
     return firstSeen > 1 ? firstSeen : null; // Sentinel value 1 indicates that we could not find first seen time
   }
 
-  private getPoolMinerNames(poolName: string, coinbaseRaw: string): string[] | null {
-    if (poolName === 'OCEAN') {
+  private getPoolMinerNames(poolDatum: boolean, poolName: string, coinbaseRaw: string): string[] | null {
+    if (poolDatum) {
       return parseDATUMTemplateCreator(coinbaseRaw);
     } else if (poolName === 'DMND') {
       return parseDMNDTemplateCreator(coinbaseRaw);

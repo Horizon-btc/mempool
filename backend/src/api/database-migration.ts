@@ -1285,6 +1285,11 @@ class DatabaseMigration {
       }
       await this.updateToSchemaVersion(114);
     }
+
+    if (databaseSchemaVersion < 115) {
+      await this.$executeQuery('ALTER TABLE `pools` ADD datum TINYINT(1) NOT NULL DEFAULT 0');
+      await this.updateToSchemaVersion(115);
+    }
   }
 
   /**
