@@ -1,5 +1,6 @@
 import axios, { AxiosResponse } from 'axios';
 import poolsParser from '../api/pools-parser';
+import mining from '../api/mining/mining';
 import config from '../config';
 import DB from '../database';
 import backendInfo from '../api/backend-info';
@@ -114,6 +115,10 @@ class PoolsUpdater {
         throw e;
       } finally {
         connection.release();
+      }
+      // A scheduled block recheck rebuilds the cache after refreshing pool assignments.
+      if (!this.recheck) {
+        void mining.$rebuildPoolsStatsCache();
       }
       logger.info(`Mining pools-v2.json (${githubSha}) import completed`, this.tag);
 
