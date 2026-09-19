@@ -658,7 +658,7 @@ class BlocksRepository {
             id: row.poolId,
             name: row.poolName,
             slug: row.poolSlug,
-            minerNames: this.getPoolMinerNames(row.poolDatum, row.poolName, row.coinbaseRaw),
+            minerNames: this.getPoolMinerNames(row.poolDatum, row.poolName, row.poolSlug, row.coinbaseRaw),
           },
           firstSeen: this.parseFirstSeen(row.firstSeen),
         },
@@ -1378,7 +1378,7 @@ class BlocksRepository {
       }
     }
 
-    extras.pool.minerNames = this.getPoolMinerNames(dbBlk.poolDatum, extras.pool.name, extras.coinbaseRaw);
+    extras.pool.minerNames = this.getPoolMinerNames(dbBlk.poolDatum, extras.pool.name, extras.pool.slug, extras.coinbaseRaw);
 
     blk.extras = <BlockExtension>extras;
     return <BlockExtended>blk;
@@ -1392,9 +1392,9 @@ class BlocksRepository {
     return firstSeen > 1 ? firstSeen : null; // Sentinel value 1 indicates that we could not find first seen time
   }
 
-  private getPoolMinerNames(poolDatum: boolean, poolName: string, coinbaseRaw: string): string[] | null {
+  private getPoolMinerNames(poolDatum: boolean, poolName: string, poolSlug: string, coinbaseRaw: string): string[] | null {
     if (poolDatum) {
-      return parseDATUMTemplateCreator(coinbaseRaw);
+      return parseDATUMTemplateCreator(coinbaseRaw, poolSlug);
     } else if (poolName === 'DMND') {
       return parseDMNDTemplateCreator(coinbaseRaw);
     }
