@@ -79,7 +79,7 @@ class KrakenApi implements PriceFeed {
    * Fetch weekly price and save it into the database
    * @asyncUnsafe
    */
-  public async $insertHistoricalPrice(): Promise<void> {
+  public async $insertHistoricalPrice(maxTime: number | null = null): Promise<void> {
     const storedPrices = await PricesRepository.$getMainCurrencyPrices();
 
     // EUR weekly price history goes back to timestamp 1378339200 (September 5, 2013)
@@ -107,6 +107,9 @@ class KrakenApi implements PriceFeed {
         // price[0] = start of the week, price[1] = opening price, price[4] = closing price.
         // The row is stored at the start of the week, so it takes the opening price
         const time = parseInt(price[0], 10);
+        if (maxTime !== null && time >= maxTime) {
+          continue;
+        }
         const open = parseFloat(price[1]);
         const close = parseFloat(price[4]);
         candleCurrencies[time] = candleCurrencies[time] || new Set();
