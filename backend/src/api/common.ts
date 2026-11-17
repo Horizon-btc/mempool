@@ -534,7 +534,7 @@ export class Common {
     return scripts.length > 0 && hasBpubAnchors(scripts);
   }
 
-  /** detects pubkeys that no signature can prove in the script an input spends (e.g. BPUB files) */
+  /** detects pubkeys that no signature can prove in the script an input spends (e.g. BPUB files, or keys a decoy check only pretends to prove) */
   static hasUnprovenPubkeys(vin: IEsploraApi.Vin): boolean {
     const witness = vin.witness || [];
     switch (vin.prevout?.scriptpubkey_type) {
@@ -784,7 +784,7 @@ export class Common {
           }
         }
       }
-      // detect fake pubkeys in spent scripts (i.e. valid points that no signature can prove)
+      // detect fake pubkeys in spent scripts (data keys, including ones a decoy check only pretends to prove)
       hasFakePubkey = hasFakePubkey || Common.hasUnprovenPubkeys(vin);
 
       // sighash flags
