@@ -600,7 +600,7 @@ export function parseDATUMTemplateCreator(coinbaseRaw: string, poolSlug?: string
   let tagString = String.fromCharCode(...tags);
   tagString = tagString.replace('\x00', '');
 
-  const minerNames = tagString.split('\x0f').map((name) => name.replace(/[^a-zA-Z0-9 ]/g, ''));
+  const minerNames = tagString.split('\x0f').map((name) => name.replace(/[^a-zA-Z0-9 {}]/g, ''));
 
   if (tagsPrivateTemplates(poolSlug) && minerNames.length > 1) {
     const poolTag = minerNames[0].trim();
