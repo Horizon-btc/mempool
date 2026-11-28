@@ -756,86 +756,141 @@ export function unprovenPubkeyBytes(script: string, stack?: string[]): number {
   return Math.max(0, unproven - MAX_UNPROVEN_PUBKEYS) * COMPRESSED_PUBKEY_SIZE;
 }
 
-// BPUB v5 stream header: 4-byte length, version, flags, 8-byte size, 32-byte sha256, 2-byte meta length
-const BPUB_VERSION = 5;
-const BPUB_HEADER_SIZE = 4 + 1 + 1 + 8 + 32 + 2;
-const BPUB_KNOWN_FLAGS = 0x03;
-const BPUB_CHUNK_SIZE = 31;
-// a stream fits in one transaction, so its length is bounded by the block weight limit
+// Bitcoin Knots #525 checks the first ten bytes of the reconstructed BPUB stream.
+const BPUB_HEADER_PREFIX_SIZE = 10;
 const BPUB_MAX_STREAM_SIZE = 4_000_000;
 
-/**
- * Parses a BPUB data anchor, `OP_1 <data pubkey>*(n-1) <control pubkey> OP_n OP_CHECKMULTISIG`,
- * returning its data pubkeys and the control pubkey (the only key that ever signs, always last).
- * Any 1-of-n with n >= 2 has this shape, so this alone does not mean the script carries data.
- */
-export function parseBpubMultisig(script: string): undefined | { dataKeys: string[], controlKey: string } {
-  // OP_1 <33-byte push>*n OP_n OP_CHECKMULTISIG, with n >= 2
-  if (!script || script.length % 2 || script.length < (3 + 2 * 34) * 2 || script.slice(0, 2) !== '51' || script.slice(-2) !== 'ae') {
+type BpubMultisig = {
+  controlKey: string;
+  head: string;
+  compressedKeys: boolean;
+  wideKeys: number;
+};
+
+/** Finds 1-of-n multisigs at opcode boundaries, in script order. */
+function* bpubMultisigs(script: string): Generator<BpubMultisig> {
+  if (!script || script.length % 2 || !/^[0-9a-f]+$/i.test(script)) {
     return;
   }
-  const n = parseInt(script.slice(-4, -2), 16) - opcodes.OP_1 + 1;
-  if (n < 2 || n > 16 || script.length !== (3 + n * 34) * 2) {
-    return;
-  }
-  const keys: string[] = [];
-  for (let i = 0; i < n; i++) {
-    const offset = 2 + i * 68;
-    if (script.slice(offset, offset + 2) !== '21') {
-      return;
-    }
-    keys.push(script.slice(offset + 2, offset + 68));
-  }
-  return { dataKeys: keys.slice(0, -1), controlKey: keys[n - 1] };
-}
+  script = script.toLowerCase();
+  const size = script.length / 2;
+  const byteAt = (i: number): number => parseInt(script.slice(i * 2, i * 2 + 2), 16);
+  let start = -1;
+  let keys = 0;
+  let head = '';
+  let controlKey = '';
+  let compressedKeys = true;
+  let directPushes = true;
 
-/**
- * Whether the data pubkeys of a transaction's BPUB anchors, in input order, open a BPUB v5 stream:
- * each key is a prefix byte, 31 bytes of stream and a nonce byte, and the stream starts with its
- * length (32-bit big endian, counting from the version byte) followed by version 5, known flags and
- * a metadata length that fits. Only the header is checked, so a partial view of the transaction
- * (e.g. its first input) still matches; a real pubkey passes this by chance about once in 10^7.
- */
-export function isBpubStream(dataKeys: string[]): boolean {
-  if (dataKeys.length * BPUB_CHUNK_SIZE < BPUB_HEADER_SIZE) {
-    return false;
-  }
-  const header = dataKeys.slice(0, Math.ceil(BPUB_HEADER_SIZE / BPUB_CHUNK_SIZE)).map(key => key.slice(2, 64)).join('');
-  const byteAt = (i: number): number => parseInt(header.slice(i * 2, i * 2 + 2), 16);
-  const bodyLength = parseInt(header.slice(0, 8), 16);
-  const metaLength = byteAt(46) * 256 + byteAt(47);
-  return bodyLength >= BPUB_HEADER_SIZE - 4
-    && bodyLength <= BPUB_MAX_STREAM_SIZE
-    && byteAt(4) === BPUB_VERSION
-    && (byteAt(5) & ~BPUB_KNOWN_FLAGS) === 0
-    && BPUB_HEADER_SIZE + metaLength <= 4 + bodyLength;
-}
-
-/**
- * Whether a transaction's inputs publish data as BPUB, given the witness scripts its inputs reveal
- * (in input order, with the number of signature-shaped items each spend supplies).
- *
- * BPUB splits a file over the data pubkeys of many 1-of-n witness scripts that all share one control
- * key, with n as low as the file needs (e.g. 1-of-11 or 1-of-6). Each script stays within the
- * per-script tolerance of unprovenPubkeyBytes, so the anchors are judged together instead: grouped by
- * control key, a group is BPUB if its data keys open a BPUB v5 stream, or if it carries more data keys
- * than a single script may leave unproven while using 1-of-n with n >= 3 (ordinary multisig is
- * almost never 1-of-n, and does not share one control key across its other keys).
- */
-export function hasBpubAnchors(scripts: { script: string, signatures: number }[]): boolean {
-  const groups: { [controlKey: string]: { dataKeys: string[], wide: number } } = {};
-  for (const { script, signatures } of scripts) {
-    const anchor = signatures <= 1 ? parseBpubMultisig(script) : undefined;
-    if (!anchor) {
+  for (let pc = 0; pc < size;) {
+    const opcode = byteAt(pc++);
+    if (opcode > opcodes.OP_0 && opcode <= opcodes.OP_PUSHDATA4) {
+      let pushSize = opcode;
+      if (opcode >= opcodes.OP_PUSHDATA1) {
+        const width = 1 << (opcode - opcodes.OP_PUSHDATA1);
+        if (pc + width > size) {
+          return;
+        }
+        pushSize = 0;
+        for (let i = width - 1; i >= 0; i--) {
+          pushSize = pushSize * 256 + byteAt(pc + i);
+        }
+        pc += width;
+      }
+      if (pc + pushSize > size) {
+        return;
+      }
+      if (start >= 0) {
+        // The last push is the control key. Only earlier pushes contribute to the header.
+        if (head.length < BPUB_HEADER_PREFIX_SIZE * 2 && controlKey.length > 4) {
+          head += controlKey.slice(2, Math.min(controlKey.length - 2, 2 + BPUB_HEADER_PREFIX_SIZE * 2 - head.length));
+        }
+        controlKey = script.slice(pc * 2, (pc + pushSize) * 2);
+        compressedKeys = compressedKeys && pushSize === COMPRESSED_PUBKEY_SIZE;
+        directPushes = directPushes && opcode === COMPRESSED_PUBKEY_SIZE;
+        keys++;
+      }
+      pc += pushSize;
       continue;
     }
-    const group = groups[anchor.controlKey] || (groups[anchor.controlKey] = { dataKeys: [], wide: 0 });
-    group.dataKeys.push(...anchor.dataKeys);
-    if (anchor.dataKeys.length >= 2) {
-      group.wide += anchor.dataKeys.length;
+
+    if (start >= 0 && keys >= 2 && opcode === opcodes.OP_RESERVED + keys && pc < size) {
+      const check = byteAt(pc);
+      if (check === opcodes.OP_CHECKMULTISIG || check === opcodes.OP_CHECKMULTISIGVERIFY) {
+        const compressed = compressedKeys && keys <= 16;
+        // The existing key-count heuristic only applies to standalone canonical multisigs.
+        const wideKeys = compressed && directPushes && keys >= 3 && start === 0
+          && check === opcodes.OP_CHECKMULTISIG && pc + 1 === size ? keys - 1 : 0;
+        yield { controlKey, head, compressedKeys: compressed, wideKeys };
+      }
+    }
+
+    start = opcode === opcodes.OP_1 ? pc - 1 : -1;
+    keys = 0;
+    head = '';
+    controlKey = '';
+    compressedKeys = true;
+    directPushes = true;
+  }
+}
+
+function isBpubHeader(head: string): boolean {
+  if (head.length < BPUB_HEADER_PREFIX_SIZE * 2) {
+    return false;
+  }
+  const version = parseInt(head.slice(8, 10), 16);
+  if (head.startsWith('42505542')) { // ASCII BPUB
+    return version === 1;
+  }
+  // Versions 4 and 5 have a 44-byte body header and a 64-bit uncompressed size.
+  // A block-sized stream cannot inflate enough to set the high 32 bits.
+  const bodyLength = parseInt(head.slice(0, 8), 16);
+  return (version === 4 || version === 5)
+    && bodyLength >= 44 && bodyLength <= BPUB_MAX_STREAM_SIZE
+    && head.slice(12, 20) === '00000000';
+}
+
+function hasBpubHeader(heads: string[]): boolean {
+  // Empty heads are omitted by the caller, so each opening reads at most ten fragments.
+  for (let start = 0; start < heads.length; start++) {
+    let head = '';
+    for (let i = start; i < heads.length && head.length < BPUB_HEADER_PREFIX_SIZE * 2; i++) {
+      head += heads[i];
+    }
+    if (isBpubHeader(head)) {
+      return true;
     }
   }
-  return Object.values(groups).some(group => group.wide > MAX_UNPROVEN_PUBKEYS || isBpubStream(group.dataKeys));
+  return false;
+}
+
+/** Checks BPUB streams grouped by control key, in input and script order. */
+export function hasBpubAnchors(scripts: { script: string, signatures: number }[]): boolean {
+  const groups = new Map<string, { heads: string[], compressedHeads: string[], wide: number }>();
+  for (const { script, signatures } of scripts) {
+    for (const anchor of bpubMultisigs(script)) {
+      let group = groups.get(anchor.controlKey);
+      if (!group) {
+        group = { heads: [], compressedHeads: [], wide: 0 };
+        groups.set(anchor.controlKey, group);
+      }
+      if (anchor.head) {
+        group.heads.push(anchor.head);
+        if (anchor.compressedKeys) {
+          group.compressedHeads.push(anchor.head);
+        }
+      }
+      if (signatures <= 1) {
+        group.wide += anchor.wideKeys;
+      }
+    }
+  }
+  for (const group of groups.values()) {
+    if (group.wide > MAX_UNPROVEN_PUBKEYS || hasBpubHeader(group.heads) || hasBpubHeader(group.compressedHeads)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** the number of signature-shaped items (DER plus sighash byte, or BIP340) a spend supplies, script last */
