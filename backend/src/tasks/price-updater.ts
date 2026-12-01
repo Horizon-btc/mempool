@@ -468,7 +468,8 @@ class PriceUpdater {
         logger.err(`Cannot fetch ${type === 'day' ? 'dai' : 'hour'}ly historical price from ${this.neoxaFeed.name}. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
       }
       for (const time in neoxaHistory) {
-        if (parseInt(time, 10) >= this.neoxaStartTime && !existingPriceTimes.includes(parseInt(time, 10)) && grouped[time] === undefined) {
+        const timestamp = parseInt(time, 10);
+        if (timestamp >= this.neoxaStartTime && !existingPriceTimes.has(timestamp) && grouped[time] === undefined) {
           grouped[time] = {
             USD: [], EUR: [], GBP: [], CAD: [], CHF: [], AUD: [], JPY: []
           };
