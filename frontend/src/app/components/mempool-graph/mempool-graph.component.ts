@@ -410,6 +410,7 @@ export class MempoolGraphComponent implements OnInit, OnChanges {
       animation: false,
       grid: {
         height: this.height,
+        bottom: this.height === 'auto' ? 36 : undefined,
         right: this.right,
         top: this.top,
         left: this.left,

@@ -1,3 +1,4 @@
+import { RowDataPacket } from 'mysql2';
 import DB from '../database';
 import logger from '../logger';
 import { BlockAudit, AuditScore, TransactionAudit, TransactionStripped } from '../mempool.interfaces';
@@ -41,6 +42,19 @@ class BlocksAuditRepositories {
     } catch (e: any) {
       logger.err(`Cannot update block audit in db. Reason: ` + (e instanceof Error ? e.message : e));
     }
+  }
+
+  public async $getRecentBlocksHealth(): Promise<RowDataPacket[]> {
+    const [rows] = await DB.query<RowDataPacket[]>(`
+      SELECT UNIX_TIMESTAMP(blocks.blockTimestamp) AS time, blocks.height,
+        COALESCE(blocks.health, blocks_audits.match_rate) AS match_rate
+      FROM blocks LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
+      WHERE blocks.stale = 0 AND blocks.height > (
+        SELECT CAST(MAX(height) AS SIGNED) - 144 FROM blocks WHERE stale = 0
+      ) AND COALESCE(blocks.health, blocks_audits.match_rate) IS NOT NULL
+      ORDER BY blocks.height
+    `);
+    return rows;
   }
 
   /** @asyncSafe */

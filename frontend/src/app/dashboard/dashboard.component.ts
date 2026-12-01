@@ -2,7 +2,7 @@ import { AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, H
 import { combineLatest, EMPTY, fromEvent, interval, merge, Observable, of, Subject, Subscription, timer } from 'rxjs';
 import { catchError, delayWhen, distinctUntilChanged, filter, map, retry, scan, share, shareReplay, startWith, switchMap, takeUntil, tap, throttleTime } from 'rxjs/operators';
 import { AuditStatus, BlockExtended, CurrentPegs, FederationAddress, FederationUtxo, OptimizedMempoolStats, RecentPeg } from '@interfaces/node-api.interface';
-import { MempoolInfo, ReplacementInfo } from '@interfaces/websocket.interface';
+import { MempoolInfo } from '@interfaces/websocket.interface';
 import { ApiService } from '@app/services/api.service';
 import { StateService } from '@app/services/state.service';
 import { WebsocketService } from '@app/services/websocket.service';
@@ -42,10 +42,10 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
   mempoolLoadingStatus$: Observable<number>;
   vBytesPerSecondLimit = 1667;
   blocks$: Observable<BlockExtended[]>;
-  replacements$: Observable<ReplacementInfo[]>;
   latestBlockHeight: number;
   mempoolTransactionsWeightPerSecondData: any;
   mempoolStats: MempoolStatsData;
+  mempoolDay$: Observable<{ stats: OptimizedMempoolStats[]; error: boolean }>;
   mempoolStatsError: any;
   isMempoolStatsLoading = true;
   transactionsWeightPerSecondOptions: any;
@@ -112,7 +112,6 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
     this.filterSubscription.unsubscribe();
     this.mempoolInfoSubscription.unsubscribe();
     this.currencySubscription.unsubscribe();
-    this.websocketService.stopTrackRbfSummary();
     this.destroy$.next(1);
     this.destroy$.complete();
   }
@@ -123,8 +122,17 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
     this.seoService.resetTitle();
     this.seoService.resetDescription();
     this.websocketService.want(['blocks', 'stats', 'mempool-blocks', 'live-2h-chart']);
-    this.websocketService.startTrackRbfSummary();
     this.network$ = merge(of(''), this.stateService.networkChanged$);
+    this.mempoolDay$ = this.network$.pipe(
+      distinctUntilChanged(),
+      switchMap(() => timer(0, 60_000).pipe(
+        switchMap(() => this.apiService.list24HStatistics$().pipe(
+          map(stats => ({ stats, error: false })),
+          catchError(() => of({ stats: [], error: true })),
+        )),
+        startWith(null),
+      )),
+    );
     this.mempoolLoadingStatus$ = this.stateService.loadingIndicators$
       .pipe(
         map((indicators) => indicators.mempool !== undefined ? indicators.mempool : 100)
@@ -220,8 +228,6 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
           return of(blocks.slice(0, 6));
         })
       );
-
-    this.replacements$ = this.stateService.rbfLatestSummary$;
 
     this.mempoolStatsSubscription = this.stateService.connectionState$
       .pipe(
@@ -434,9 +440,6 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
     return block.height;
   }
 
-  trackByTxid(index: number, tx: { txid: string }): string {
-    return tx.txid;
-  }
 
   getArrayFromNumber(num: number): number[] {
     return Array.from({ length: num }, (_, i) => i + 1);

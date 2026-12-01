@@ -1,7 +1,8 @@
-<app-indexing-progress [showNetworkHashrate]="false" [showPoolsHashrate]="false"></app-indexing-progress>
+@let stats = statsObservable$ | async;
+<app-indexing-progress *ngIf="!widget" [showNetworkHashrate]="false" [showPoolsHashrate]="false"></app-indexing-progress>
 
-<div class="full-container">
-  <div class="card-header mb-0 mb-md-4">
+<div [class.full-container]="!widget" [class.preview-container]="widget">
+  <div class="card-header mb-0 mb-md-4" *ngIf="!widget">
     <div class="d-flex d-md-block align-items-baseline">
       <span i18n="mining.blocks-health">Block Health</span>
       <button class="btn p-0 ps-2" style="margin: 0 0 4px 0px" (click)="onSaveChart()">
@@ -9,7 +10,7 @@
       </button>
     </div>  
 
-    <form [formGroup]="radioGroupForm" class="formRadioGroup" *ngIf="(statsObservable$ | async) as stats">
+    <form [formGroup]="radioGroupForm" class="formRadioGroup" *ngIf="stats">
       <div class="btn-group" role="group" name="radioBasic">
         <ng-container *ngIf="stats.blockCount >= 144">
           <input type="radio" class="btn-check" id="health-24h" [value]="'24h'" fragment="24h" [routerLink]="['/graphs/mining/block-health' | relativeUrl]" formControlName="dateSpan">

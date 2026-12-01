@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Inject, Input, LOCALE_ID, NgZone, OnInit } from '@angular/core';
 import { EChartsOption } from '@app/graphs/echarts';
-import { Observable } from 'rxjs';
-import { map, share, startWith, switchMap, tap } from 'rxjs/operators';
+import { Observable, of, timer } from 'rxjs';
+import { catchError, distinctUntilChanged, map, share, startWith, switchMap, tap } from 'rxjs/operators';
 import { ApiService } from '@app/services/api.service';
 import { SeoService } from '@app/services/seo.service';
 import { formatNumber } from '@angular/common';
@@ -29,6 +29,7 @@ import { isMobile } from '@app/shared/common.utils';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BlockHealthGraphComponent implements OnInit {
+  @Input() widget = false;
   @Input() right: number | string = 45;
   @Input() left: number | string = 75;
 
@@ -62,6 +63,26 @@ export class BlockHealthGraphComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    if (this.widget) {
+      this.timespan = '24h'; // Use per-block time labels and block links in the preview.
+      this.statsObservable$ = this.stateService.networkChanged$.pipe(
+        startWith(this.stateService.network),
+        distinctUntilChanged(),
+        switchMap(() => timer(0, 60_000).pipe(
+          switchMap(() => this.apiService.getHistoricalBlocksHealth$('144-blocks').pipe(
+            map(response => response.body),
+            catchError(() => of(null)),
+          )),
+        )),
+        map(rows => {
+          this.prepareChartOptions(rows ?? [], rows === null);
+          this.isLoading = false;
+          return { blockCount: rows?.length ?? 0 };
+        }),
+      );
+      return;
+    }
+
     this.seoService.setTitle($localize`:@@b1fa5b210c9670d49a6506f046d4a0c2797fd402:Block Health`);
     this.seoService.setDescription($localize`:@@meta.description.bitcoin.graphs.scanned-block-health:See the percentage of transaction weight in each indexed Bitcoin block that passes the spam scan.`);
     this.miningWindowPreference = '24h';//this.miningService.getDefaultTimespan('24h');
@@ -100,7 +121,7 @@ export class BlockHealthGraphComponent implements OnInit {
       );
   }
 
-  prepareChartOptions(data) {
+  prepareChartOptions(data, failed = false) {
     let title: object;
     if (data.length === 0) {
       title = {
@@ -108,7 +129,7 @@ export class BlockHealthGraphComponent implements OnInit {
           color: 'grey',
           fontSize: 15
         },
-        text: $localize`No data to display yet. Try again later.`,
+        text: failed ? $localize`Block health is temporarily unavailable.` : $localize`No data to display yet. Try again later.`,
         left: 'center',
         top: 'center'
       };
@@ -118,8 +139,8 @@ export class BlockHealthGraphComponent implements OnInit {
       title: data.length === 0 ? title : undefined,
       animation: false,
       grid: {
-        top: 30,
-        bottom: 80,
+        top: this.widget ? 12 : 30,
+        bottom: this.widget ? 26 : 80,
         right: this.right,
         left: this.left,
       },
@@ -151,7 +172,7 @@ export class BlockHealthGraphComponent implements OnInit {
         }
       },
       xAxis: data.length === 0 ? undefined : {
-        name: formatterXAxisLabel(this.locale, this.timespan),
+        name: this.widget ? undefined : formatterXAxisLabel(this.locale, this.timespan),
         nameLocation: 'middle',
         nameTextStyle: {
           padding: [10, 0, 0, 0],
@@ -202,7 +223,7 @@ export class BlockHealthGraphComponent implements OnInit {
           barMaxWidth: 50,
         },
       ],
-      dataZoom: data.length === 0 ? undefined : [{
+      dataZoom: this.widget || data.length === 0 ? undefined : [{
         type: 'inside',
         realtime: true,
         zoomLock: true,

@@ -326,8 +326,11 @@ class MiningRoutes {
 
   private async $getHistoricalBlocksHealth(req: Request, res: Response) {
     try {
-      const blocksHealth = await mining.$getBlocksHealthHistory(req.params.interval);
-      const blockCount = await BlocksAuditsRepository.$getBlocksHealthCount();
+      const recent = req.params.interval === '144-blocks';
+      const blocksHealth = recent
+        ? await BlocksAuditsRepository.$getRecentBlocksHealth()
+        : await mining.$getBlocksHealthHistory(req.params.interval);
+      const blockCount = recent ? blocksHealth.length : await BlocksAuditsRepository.$getBlocksHealthCount();
       res.header('Pragma', 'public');
       res.header('Cache-control', 'public');
       res.header('X-total-count', blockCount.toString());
