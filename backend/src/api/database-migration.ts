@@ -7,7 +7,7 @@ import cpfpRepository from '../repositories/CpfpRepository';
 import { RowDataPacket } from 'mysql2';
 
 class DatabaseMigration {
-  private static currentVersion = 119;
+  private static currentVersion = 120;
   private queryTimeout = 3600_000;
   private statisticsAddedIndexed = false;
   private uniqueLogs: string[] = [];
@@ -1331,6 +1331,13 @@ class DatabaseMigration {
         `);
       }
       await this.updateToSchemaVersion(118);
+    }
+
+    if (databaseSchemaVersion < 120 && isBitcoin) {
+      const [columns] = await this.$executeQuery("SHOW COLUMNS FROM blocks LIKE 'health'", true);
+      if (!columns.length) {
+        await this.$executeQuery('ALTER TABLE blocks ADD health FLOAT UNSIGNED NULL');
+      }
     }
   }
 

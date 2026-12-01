@@ -24,6 +24,7 @@ import { handleError } from '../../utils/api';
 import poolsUpdater from '../../tasks/pools-updater';
 import chainTips from '../chain-tips';
 import FlagValueRepository, { INTERVAL_PRESETS } from '../../repositories/FlagValueRepository';
+import { scanBlockForSpam } from '../spam-scanner';
 
 const TXID_REGEX = /^[a-f0-9]{64}$/i;
 const BLOCK_HASH_REGEX = /^[a-f0-9]{64}$/i;
@@ -63,6 +64,7 @@ class BitcoinRoutes {
       .get(config.MEMPOOL.API_URL_PREFIX + 'blocks/:height', this.getBlocks.bind(this))
       .get(config.MEMPOOL.API_URL_PREFIX + 'block/:hash', this.getBlock)
       .get(config.MEMPOOL.API_URL_PREFIX + 'block/:hash/summary', this.getStrippedBlockTransactions)
+      .get(config.MEMPOOL.API_URL_PREFIX + 'block/:hash/spam-scan', this.$getBlockSpamScan)
       .get(config.MEMPOOL.API_URL_PREFIX + 'block/:hash/tx/:txid/summary', this.getStrippedBlockTransaction)
       .get(config.MEMPOOL.API_URL_PREFIX + 'block/:hash/audit-summary', this.getBlockAuditSummary)
       .get(config.MEMPOOL.API_URL_PREFIX + 'block/:hash/tx/:txid/audit', this.$getBlockTxAuditSummary)
@@ -547,6 +549,26 @@ class BitcoinRoutes {
       res.json(transactions);
     } catch (e) {
       handleError(req, res, 500, 'Failed to get block summary');
+    }
+  }
+
+  private async $getBlockSpamScan(req: Request, res: Response) {
+    if (!BLOCK_HASH_REGEX.test(req.params.hash)) {
+      handleError(req, res, 400, 'Invalid block hash');
+      return;
+    }
+
+    try {
+      const transactions = await bitcoinApi.$getTxsForBlock(req.params.hash.toLowerCase(), true);
+      const scan = scanBlockForSpam(transactions);
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      res.json(scan);
+    } catch (e: any) {
+      if (e?.response?.status === 404 || e?.code === -5) {
+        handleError(req, res, 404, 'Block not found');
+        return;
+      }
+      handleError(req, res, 500, 'Failed to scan block');
     }
   }
 

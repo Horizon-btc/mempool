@@ -46,13 +46,16 @@ class BlocksAuditRepositories {
   /** @asyncSafe */
   public async $getBlocksHealthHistory(div: number, interval: string | null): Promise<any> {
     try {
-      let query = `SELECT UNIX_TIMESTAMP(time) as time, height, match_rate FROM blocks_audits`;
+      let query = `SELECT MIN(UNIX_TIMESTAMP(blockTimestamp)) AS time, MIN(blocks.height) AS height,
+        AVG(COALESCE(blocks.health, blocks_audits.match_rate)) AS match_rate
+        FROM blocks LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
+        WHERE blocks.stale = 0 AND COALESCE(blocks.health, blocks_audits.match_rate) IS NOT NULL`;
 
       if (interval !== null) {
-        query += ` WHERE time BETWEEN DATE_SUB(NOW(), INTERVAL ${interval}) AND NOW()`;
+        query += ` AND blockTimestamp BETWEEN DATE_SUB(NOW(), INTERVAL ${interval}) AND NOW()`;
       }
 
-      query += ` GROUP BY UNIX_TIMESTAMP(time) DIV ${div} ORDER BY height`;
+      query += ` GROUP BY UNIX_TIMESTAMP(blockTimestamp) DIV ${div} ORDER BY height`;
 
       const [rows] = await DB.query(query);
       return rows;
@@ -65,7 +68,8 @@ class BlocksAuditRepositories {
   /** @asyncSafe */
   public async $getBlocksHealthCount(): Promise<number> {
     try {
-      const [rows] = await DB.query(`SELECT count(hash) as count FROM blocks_audits`);
+      const [rows] = await DB.query(`SELECT COUNT(COALESCE(blocks.health, blocks_audits.match_rate)) AS count
+        FROM blocks LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash WHERE blocks.stale = 0`);
       return rows[0].count;
     } catch (e: any) {
       logger.err(`Cannot fetch blocks health count. Reason: ` + (e instanceof Error ? e.message : e));
@@ -92,10 +96,11 @@ class BlocksAuditRepositories {
           sigop_txs as sigopTxs,
           fullrbf_txs as fullrbfTxs,
           accelerated_txs as acceleratedTxs,
-          match_rate as matchRate,
+          COALESCE(blocks.health, match_rate) as matchRate,
           expected_fees as expectedFees,
           expected_weight as expectedWeight
         FROM blocks_audits
+        LEFT JOIN blocks ON blocks.hash = blocks_audits.hash
         JOIN blocks_templates ON blocks_templates.id = blocks_audits.hash
         WHERE blocks_audits.hash = ?
       `, [hash]);
@@ -161,9 +166,10 @@ class BlocksAuditRepositories {
   public async $getBlockAuditScore(hash: string): Promise<AuditScore> {
     try {
       const [rows]: any[] = await DB.query(
-        `SELECT hash, match_rate as matchRate, expected_fees as expectedFees, expected_weight as expectedWeight
-        FROM blocks_audits
-        WHERE blocks_audits.hash = ?
+        `SELECT blocks.hash, COALESCE(blocks.health, blocks_audits.match_rate) as matchRate,
+          expected_fees as expectedFees, expected_weight as expectedWeight
+        FROM blocks LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
+        WHERE COALESCE(blocks.health, blocks_audits.match_rate) IS NOT NULL AND blocks.hash = ?
       `, [hash]);
       return rows[0];
     } catch (e: any) {
@@ -176,9 +182,10 @@ class BlocksAuditRepositories {
   public async $getBlockAuditScores(maxHeight: number, minHeight: number): Promise<AuditScore[]> {
     try {
       const [rows]: any[] = await DB.query(
-        `SELECT hash, match_rate as matchRate, expected_fees as expectedFees, expected_weight as expectedWeight
-        FROM blocks_audits
-        WHERE blocks_audits.height BETWEEN ? AND ?
+        `SELECT blocks.hash, COALESCE(blocks.health, blocks_audits.match_rate) as matchRate,
+          expected_fees as expectedFees, expected_weight as expectedWeight
+        FROM blocks LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
+        WHERE COALESCE(blocks.health, blocks_audits.match_rate) IS NOT NULL AND blocks.stale = 0 AND blocks.height BETWEEN ? AND ?
       `, [minHeight, maxHeight]);
       return rows;
     } catch (e: any) {

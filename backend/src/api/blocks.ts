@@ -1,4 +1,5 @@
 import config from '../config';
+import { scanBlockForSpam } from './spam-scanner';
 import bitcoinApi, { bitcoinCoreApi } from './bitcoin/bitcoin-api-factory';
 import logger from '../logger';
 import memPool from './mempool';
@@ -247,6 +248,11 @@ class Blocks {
     return block;
   }
 
+  private async $getHistoricalBlockExtended(block: IEsploraApi.Block): Promise<BlockExtended> {
+    const transactions = await bitcoinApi.$getTxsForBlock(block.id, block.stale);
+    return this.$getBlockExtended(block, transactions.map(tx => transactionUtils.extendTransaction(tx)));
+  }
+
   /**
    * Return a block with additional data (reward, coinbase, fees...)
    * @param block
@@ -285,7 +291,8 @@ class Blocks {
         medianFee: stats.feerate_percentiles[2], // 50th percentiles
         feeRange: [stats.minfeerate, stats.feerate_percentiles, stats.maxfeerate].flat(),
       };
-      if (transactions?.length > 1) {
+      // Historical canonical blocks use the fee percentiles returned by getblockstats.
+      if (transactions.length > 1 && (providedPool || block.stale)) {
         feeStats = Common.calcEffectiveFeeStatistics(transactions);
       }
       extras.medianFee = feeStats.medianFee;
@@ -375,13 +382,20 @@ class Blocks {
         }
       }
 
-      extras.matchRate = null;
+      // Some transactions from the live mempool cache lack the spent scripts needed by the scanner.
+      const scanTransactions = providedPool && transactions.some(tx => tx.vin.some(vin => !vin.is_coinbase && !vin.prevout))
+        ? await bitcoinCoreApi.$getTxsForBlock(block.id)
+        : transactions;
+      if (scanTransactions.length !== block.tx_count || !scanTransactions[0]?.vin[0]?.is_coinbase) {
+        throw new Error(`Incomplete transaction list for block ${block.id}`);
+      }
+      const { flaggedWeightPercent } = scanBlockForSpam(scanTransactions);
+      extras.matchRate = Math.round((100 - flaggedWeightPercent) * 100) / 100;
       extras.expectedFees = null;
       extras.expectedWeight = null;
       if (config.MEMPOOL.AUDIT) {
         const auditScore = await BlocksAuditsRepository.$getBlockAuditScore(block.id);
         if (auditScore != null) {
-          extras.matchRate = auditScore.matchRate;
           extras.expectedFees = auditScore.expectedFees;
           extras.expectedWeight = auditScore.expectedWeight;
         }
@@ -600,38 +614,6 @@ class Blocks {
       // can be slow, and isn't critical, so don't await
       void this.$saveCpfp(blockExtended.id, this.currentBlockHeight, cpfpSummary);
       this.updateTimerProgress(timer, `saved cpfp for ${this.currentBlockHeight}`);
-    }
-
-    if (processingResult.auditResult) {
-      void BlocksSummariesRepository.$saveTemplate({
-        height: blockExtended.height,
-        template: {
-          id: blockExtended.id,
-          transactions: processingResult.auditResult.projectedBlocks[0].transactions,
-        },
-        version: 1,
-      });
-      this.updateTimerProgress(timer, `saved audit template for ${this.currentBlockHeight}`);
-
-      void BlocksAuditsRepository.$saveAudit({
-        version: 1,
-        templateAlgorithm: processingResult.templateAlgorithm,
-        time: blockExtended.timestamp,
-        height: blockExtended.height,
-        hash: blockExtended.id,
-        unseenTxs: processingResult.auditResult.unseen,
-        addedTxs: processingResult.auditResult.added,
-        prioritizedTxs: processingResult.auditResult.prioritized,
-        missingTxs: processingResult.auditResult.censored,
-        freshTxs: processingResult.auditResult.fresh,
-        sigopTxs: processingResult.auditResult.sigop,
-        fullrbfTxs: processingResult.auditResult.fullrbf,
-        acceleratedTxs: processingResult.auditResult.accelerated,
-        matchRate: processingResult.auditResult.matchRate,
-        expectedFees: processingResult.auditResult.expectedFees,
-        expectedWeight: processingResult.auditResult.expectedWeight,
-      });
-      this.updateTimerProgress(timer, `saved audit results for ${this.currentBlockHeight}`);
     }
   }
 
@@ -1247,7 +1229,7 @@ class Blocks {
       const blockchainInfo = await bitcoinClient.getBlockchainInfo();
       let currentBlockHeight = blockchainInfo.blocks;
 
-      let indexingBlockAmount = Math.min(config.MEMPOOL.INDEXING_BLOCKS_AMOUNT, blockchainInfo.blocks);
+      let indexingBlockAmount = Math.min(config.MEMPOOL.INDEXING_BLOCKS_AMOUNT, currentBlockHeight + 1);
       if (indexingBlockAmount <= -1) {
         indexingBlockAmount = currentBlockHeight + 1;
       }
@@ -1294,8 +1276,7 @@ class Blocks {
           }
           const blockHash = await bitcoinApi.$getBlockHash(blockHeight);
           const block: IEsploraApi.Block = await bitcoinApi.$getBlock(blockHash);
-          const transactions = await this.$getTransactionsExtended(blockHash, block.height, block.timestamp, !block.stale, null, true, block.stale);
-          const blockExtended = await this.$getBlockExtended(block, transactions);
+          const blockExtended = await this.$getHistoricalBlockExtended(block);
 
           newlyIndexed++;
           await blocksRepository.$saveBlockInDatabase(blockExtended);
@@ -1716,8 +1697,7 @@ class Blocks {
       block = await (chainTips.isOrphaned(hash) ? bitcoinCoreApi.$getBlock(hash) : bitcoinApi.$getBlock(hash));
     }
 
-    const transactions = await this.$getTransactionsExtended(hash, block.height, block.timestamp, !block.stale, null, false, false, block.stale);
-    const blockExtended = await this.$getBlockExtended(block, transactions);
+    const blockExtended = await this.$getHistoricalBlockExtended(block);
     if (block.stale) {
       blockExtended.canonical = await bitcoinApi.$getBlockHash(block.height);
     }

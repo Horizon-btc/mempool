@@ -1,4 +1,6 @@
 import BlocksRepository from '../repositories/BlocksRepository';
+import BlocksAuditsRepository from '../repositories/BlocksAuditsRepository';
+import DB from '../database';
 import { setupTestDatabase, waitForDatabase, cleanupTestData, insertTestPool, insertTestBlock } from './test-helpers';
 
 describe('BlocksRepository Integration Tests', () => {
@@ -67,6 +69,28 @@ describe('BlocksRepository Integration Tests', () => {
   test('should handle non-existent block', async () => {
     const block = await BlocksRepository.$getBlockByHeight(999999);
     expect(block).toBeNull();
+  });
+
+  test('a reindexed block supplies chart and pool health even when an older audit exists', async () => {
+    const hash = 'a'.repeat(64);
+    const height = 800000;
+    await insertTestBlock({ hash, height, poolId: defaultPoolId });
+    await DB.query(`INSERT INTO blocks_audits (hash, height, time, missing_txs, added_txs, match_rate)
+      VALUES (?, ?, NOW(), '[]', '[]', 99)`, [hash, height]);
+    const block = await BlocksRepository.$getBlockByHash(hash);
+    expect(block!.extras.matchRate).toBe(99);
+
+    // Reindex clears the block row while keeping the legacy audit.
+    await DB.query('DELETE FROM blocks WHERE hash = ?', [hash]);
+    block!.extras.matchRate = 62.5;
+    await BlocksRepository.$saveBlockInDatabase(block!);
+
+    expect((await BlocksRepository.$getBlockByHash(hash))!.extras.matchRate).toBe(62.5);
+    expect(await BlocksAuditsRepository.$getBlocksHealthHistory(1, null)).toEqual([
+      expect.objectContaining({ height, match_rate: 62.5 }),
+    ]);
+    expect(await BlocksAuditsRepository.$getBlocksHealthCount()).toBe(1);
+    expect(await BlocksRepository.$getAvgBlockHealthPerPoolId(defaultPoolId)).toBe(62.5);
   });
 
   test('should check for missing blocks in range', async () => {

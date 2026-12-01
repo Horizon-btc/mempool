@@ -6,32 +6,19 @@ import {
   MempoolTransactionExtended,
   CpfpSummary,
   TemplateAlgorithm,
-  MempoolBlockWithTransactions,
 } from '../mempool.interfaces';
 import { IEsploraApi } from './bitcoin/esplora-api.interface';
 import { Acceleration } from './services/acceleration';
 import { calculateGoodBlockCpfp, calculateClusterMempoolBlockCpfp, calculateFastBlockCpfp, BlockCpfpData } from './cpfp';
 import mempoolBlocks from './mempool-blocks';
-import memPool from './mempool';
-import Audit, { AuditResult } from './audit';
 import blocks from './blocks';
 import transactionUtils from './transaction-utils';
-import { ClusterMempool } from '../cluster-mempool/cluster-mempool';
 import { Common } from './common';
-import accelerationApi from './services/acceleration';
-
-interface ProcessedAudit extends AuditResult {
-  expectedFees: number;
-  expectedWeight: number;
-  projectedBlocks: MempoolBlockWithTransactions[];
-}
 
 export interface BlockProcessingResult {
-  templateAlgorithm: TemplateAlgorithm;
   cpfpSummary: CpfpSummary;
   blockExtended: BlockExtended;
   blockSummary: BlockSummary;
-  auditResult?: ProcessedAudit;
 }
 
 const CM_ACTIVATION_HEIGHT: { [network: string]: number } = {
@@ -55,33 +42,15 @@ class BlockProcessor {
       .filter(a => a.pools.includes(pool.uniqueId))
       .map(a => ({ txid: a.txid, max_bid: a.feeDelta }));
 
-    const { templateAlgorithm, cpfpSummary } = detectTemplateAlgorithm(
+    const { cpfpSummary } = detectTemplateAlgorithm(
       block.height,
       transactions,
       poolAccelerations
     );
-
-
     const blockExtended = await blocks.$getBlockExtended(block, cpfpSummary.transactions, pool);
     const blockSummary = blocks.summarizeBlockTransactions(block.id, block.height, cpfpSummary.transactions);
 
-    let auditResult: ProcessedAudit | undefined;
-    if (config.MEMPOOL.AUDIT && memPool.isInSync()) {
-      auditResult = await this.$runAudit(
-        blockExtended,
-        transactions,
-        templateAlgorithm,
-        pool,
-        accelerations
-      );
-
-      if (blockExtended.extras) {
-        blockExtended.extras.matchRate = auditResult.matchRate;
-        blockExtended.extras.expectedFees = auditResult.expectedFees;
-        blockExtended.extras.expectedWeight = auditResult.expectedWeight;
-        blockExtended.extras.similarity = auditResult.similarity;
-      }
-    } else if (blockExtended.extras) {
+    if (blockExtended.extras) {
       const mBlocks = mempoolBlocks.getMempoolBlocksWithTransactions();
       if (mBlocks?.length && mBlocks[0].transactions) {
         blockExtended.extras.similarity = Common.getSimilarity(mBlocks[0], transactions);
@@ -89,96 +58,9 @@ class BlockProcessor {
     }
 
     return {
-      templateAlgorithm,
       cpfpSummary,
       blockExtended,
       blockSummary,
-      auditResult,
-    };
-  }
-
-  private async $runAudit(
-    block: BlockExtended,
-    transactions: MempoolTransactionExtended[],
-    templateAlgorithm: TemplateAlgorithm,
-    pool: PoolTag,
-    accelerations: Record<string, Acceleration>
-  ): Promise<ProcessedAudit> {
-    const auditMempool = memPool.getMempool();
-    const isAccelerated = accelerationApi.isAcceleratedBlock(block, Object.values(accelerations));
-
-    const candidateTxs = memPool.getMempoolCandidates();
-    const candidates = (memPool.limitGBT && candidateTxs)
-      ? { txs: candidateTxs, added: [], removed: [] }
-      : undefined;
-    const transactionIds = (memPool.limitGBT)
-      ? Object.keys(candidates?.txs || {})
-      : Object.keys(auditMempool);
-
-    let projectedBlocks: MempoolBlockWithTransactions[];
-
-    if (templateAlgorithm === TemplateAlgorithm.clusterMempool) {
-      const clusterMempool = memPool.clusterMempool ?? new ClusterMempool(auditMempool, accelerations, true, 75000);
-      const cmBlocks = clusterMempool.getBlocks(config.MEMPOOL.MEMPOOL_BLOCKS_AMOUNT) ?? [];
-      projectedBlocks = mempoolBlocks.processClusterMempoolBlocks(
-        cmBlocks,
-        auditMempool,
-        accelerations,
-        false,
-        pool.uniqueId
-      );
-    } else if (config.MEMPOOL.RUST_GBT) {
-      const added = memPool.limitGBT ? (candidates?.added || []) : [];
-      const removed = memPool.limitGBT ? (candidates?.removed || []) : [];
-      projectedBlocks = await mempoolBlocks.$rustUpdateBlockTemplates(
-        transactionIds,
-        auditMempool,
-        added,
-        removed,
-        candidates,
-        isAccelerated,
-        pool.uniqueId,
-        true
-      );
-    } else {
-      projectedBlocks = await mempoolBlocks.$makeBlockTemplates(
-        transactionIds,
-        auditMempool,
-        candidates,
-        false,
-        isAccelerated,
-        pool.uniqueId
-      );
-    }
-
-    const poolAccelerated = Audit.getPoolAcceleratedTxids(auditMempool, accelerations, pool.uniqueId);
-    const auditResult = Audit.auditBlock(transactions, projectedBlocks, auditMempool, poolAccelerated);
-
-    // copy rather than mutate, since projectedBlocks may be the live mempool blocks on GBT failure
-    if (projectedBlocks[0]?.transactions) {
-      projectedBlocks = [
-        {
-          ...projectedBlocks[0],
-          transactions: projectedBlocks[0].transactions.map(tx => ({ ...tx, acc: poolAccelerated.has(tx.txid) || undefined })),
-        },
-        ...projectedBlocks.slice(1),
-      ];
-    }
-
-    const stripped = projectedBlocks[0]?.transactions ? projectedBlocks[0].transactions : [];
-
-    let totalFees = 0;
-    let totalWeight = 0;
-    for (const tx of stripped) {
-      totalFees += tx.fee;
-      totalWeight += (tx.vsize * 4);
-    }
-
-    return {
-      ...auditResult,
-      expectedFees: totalFees,
-      expectedWeight: totalWeight,
-      projectedBlocks,
     };
   }
 }

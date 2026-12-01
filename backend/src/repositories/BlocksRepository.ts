@@ -114,18 +114,14 @@ const BLOCK_DB_FIELDS = `
   blocks.utxoset_size AS utxoSetSize,
   blocks.total_input_amt AS totalInputAmt,
   UNIX_TIMESTAMP(blocks.first_seen) AS firstSeen,
-  blocks.stale
+  blocks.stale,
+  COALESCE(blocks.health, blocks_audits.match_rate) AS matchRate
 `;
 
 function auditFields(): string {
   return config.MEMPOOL.AUDIT ? `,
-  blocks_audits.match_rate AS matchRate,
   blocks_audits.expected_fees AS expectedFees,
   blocks_audits.expected_weight AS expectedWeight` : '';
-}
-
-function auditJoin(): string {
-  return config.MEMPOOL.AUDIT ? 'LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash' : '';
 }
 
 class BlocksRepository {
@@ -152,7 +148,7 @@ class BlocksRepository {
         total_inputs,       total_outputs,            total_input_amt,   total_output_amt,
         fee_percentiles,    segwit_total_txs,         segwit_total_size, segwit_total_weight,
         median_fee_amt,     coinbase_signature_ascii, definition_hash,   index_version,
-        stale,              first_seen,               coinbase_bip_54
+        stale,              first_seen,               coinbase_bip_54, health
       ) VALUE (
         ?, ?, FROM_UNIXTIME(?), ?,
         ?, ?, ?, ?,
@@ -164,7 +160,7 @@ class BlocksRepository {
         ?, ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?,
-        ?, FROM_UNIXTIME(?), ?
+        ?, FROM_UNIXTIME(?), ?, ?
       )`;
 
       pool = await PoolsRepository.$getPoolByUniqueId(block.extras.pool.id);
@@ -215,12 +211,16 @@ class BlocksRepository {
         BlocksRepository.version,
         (block.stale ? 1 : 0),
         block.extras.firstSeen === null ? 1 : block.extras.firstSeen, // Sentinel value 1 indicates that we could not find first seen time
-        block.extras.coinbaseBip54 ?? null
+        block.extras.coinbaseBip54 ?? null,
+        block.extras.matchRate ?? null
       ];
 
       await DB.query(query, params);
     } catch (e: any) {
       if (e.errno === 1062) { // ER_DUP_ENTRY - This scenario is possible upon node backend restart or if a stale block is reconnected
+        if (block.extras.matchRate != null) {
+          await DB.query('UPDATE blocks SET health = ? WHERE hash = ?', [block.extras.matchRate, block.id]);
+        }
         if (!block.stale) {
           logger.debug(`$saveBlockInDatabase() - Block ${block.height} has already been indexed, setting as canonical`, logger.tags.mining);
           try {
@@ -305,10 +305,6 @@ class BlocksRepository {
     // Ensure startHeight is the lower value and endHeight is the higher value
     const minHeight = Math.min(startHeight, endHeight);
     const maxHeight = Math.max(startHeight, endHeight);
-
-    if (minHeight === maxHeight) {
-      return [];
-    }
 
     try {
       const [rows]: any[] = await DB.query(`
@@ -441,9 +437,9 @@ class BlocksRepository {
   public async $getAvgBlockHealthPerPoolId(poolId: number): Promise<number | null> {
     const params: any[] = [];
     const query = `
-      SELECT AVG(blocks_audits.match_rate) AS avg_match_rate
+      SELECT AVG(COALESCE(blocks.health, blocks_audits.match_rate)) AS avg_match_rate
       FROM blocks
-      JOIN blocks_audits ON blocks.height = blocks_audits.height
+      LEFT JOIN blocks_audits ON blocks.hash = blocks_audits.hash
       WHERE blocks.pool_id = ? AND stale = 0
     `;
     params.push(poolId);
@@ -500,7 +496,7 @@ class BlocksRepository {
       SELECT ${BLOCK_DB_FIELDS}${auditFields()}
       FROM blocks
       JOIN pools ON blocks.pool_id = pools.id
-      ${auditJoin()}
+      LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
       WHERE pool_id = ? AND stale = 0`;
     params.push(pool.id);
 
@@ -537,7 +533,7 @@ class BlocksRepository {
         SELECT ${BLOCK_DB_FIELDS}${auditFields()}
         FROM blocks
         JOIN pools ON blocks.pool_id = pools.id
-        ${auditJoin()}
+        LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
         WHERE blocks.height = ? AND stale = 0`,
         [height]
       );
@@ -588,7 +584,7 @@ class BlocksRepository {
         SELECT ${BLOCK_DB_FIELDS}${auditFields()}
         FROM blocks
         JOIN pools ON blocks.pool_id = pools.id
-        ${auditJoin()}
+        LEFT JOIN blocks_audits ON blocks_audits.hash = blocks.hash
         WHERE blocks.hash = ?`,
         [hash]
       );
@@ -1338,17 +1334,9 @@ class BlocksRepository {
     // latest state from core
     extras.orphans = chainTips.getOrphanedBlocksAtHeight(dbBlk.height);
 
-    // Match rate is not part of the blocks table, but it is part of APIs so we must include it
-    extras.matchRate = null;
-    extras.expectedFees = null;
-    extras.expectedWeight = null;
-    if (config.MEMPOOL.AUDIT) {
-      if (dbBlk.matchRate != null) {
-        extras.matchRate = dbBlk.matchRate;
-        extras.expectedFees = dbBlk.expectedFees;
-        extras.expectedWeight = dbBlk.expectedWeight;
-      }
-    }
+    extras.matchRate = dbBlk.matchRate ?? null;
+    extras.expectedFees = dbBlk.expectedFees ?? null;
+    extras.expectedWeight = dbBlk.expectedWeight ?? null;
 
     // If we're missing block summary related field, check if we can populate them on the fly now
     // This is for example triggered upon re-org
