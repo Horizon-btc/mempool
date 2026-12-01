@@ -62,24 +62,14 @@
                 <td i18n="block.weight">Weight</td>
                 <td [innerHTML]="'&lrm;' + (block.weight | wuBytes: 2)"></td>
               </tr>
-              <tr *ngIf="auditAvailable">
-                <td><ng-container i18n="latest-blocks.health">Health</ng-container></td>
+              <tr *ngIf="block.extras?.matchRate != null">
+                <td i18n="latest-blocks.health">Health</td>
                 <td>
-                  <span
-                    class="health-badge badge"
-                    [class.bg-success]="blockAudit?.matchRate >= 99"
-                    [class.bg-warning]="blockAudit?.matchRate >= 75 && blockAudit?.matchRate < 99"
-                    [class.bg-danger]="blockAudit?.matchRate < 75"
-                    *ngIf="blockAudit?.matchRate != null && blockAudit?.id === block.id; else nullHealth"
-                  >{{ blockAudit?.matchRate }}%</span>
-                  <ng-template #nullHealth>
-                    <ng-container *ngIf="!isLoadingOverview && blockAudit?.id === block.id; else loadingHealth">
-                      <span class="health-badge badge bg-secondary" i18n="unknown">Unknown</span>
-                    </ng-container>
-                  </ng-template>
-                  <ng-template #loadingHealth>
-                    <span class="skeleton-loader" style="max-width: 60px"></span>
-                  </ng-template>
+                  <span class="health-badge badge"
+                    [class.bg-success]="block.extras.matchRate >= 99"
+                    [class.bg-warning]="block.extras.matchRate >= 75 && block.extras.matchRate < 99"
+                    [class.bg-danger]="block.extras.matchRate < 75"
+                  >{{ block.extras.matchRate | number:'1.0-2' }}%</span>
                 </td>
               </tr>
             </ng-container>

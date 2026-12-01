@@ -1317,10 +1317,13 @@ class DatabaseMigration {
       await this.updateToSchemaVersion(115);
     }
 
-    if (databaseSchemaVersion < 116 && isBitcoin === true) {
+    // Upstream schema 116 also needs the fork’s DATUM tables.
+    if (databaseSchemaVersion <= 116 && isBitcoin === true) {
       await this.$executeQuery(this.getCreateMinerNamesTableQuery(), await this.$checkIfTableExists('miner_names'));
       await this.$executeQuery(this.getCreateBlocksMinersTableQuery(), await this.$checkIfTableExists('blocks_miners'));
-      await this.updateToSchemaVersion(116);
+      if (databaseSchemaVersion < 116) {
+        await this.updateToSchemaVersion(116);
+      }
     }
 
     if (databaseSchemaVersion < 117 && isBitcoin === true) {
@@ -1357,6 +1360,13 @@ class DatabaseMigration {
         `);
       }
       await this.updateToSchemaVersion(118);
+    }
+
+    if (databaseSchemaVersion < 120 && isBitcoin) {
+      const [columns] = await this.$executeQuery("SHOW COLUMNS FROM blocks LIKE 'health'", true);
+      if (!columns.length) {
+        await this.$executeQuery('ALTER TABLE blocks ADD health FLOAT UNSIGNED NULL');
+      }
     }
   }
 

@@ -132,10 +132,10 @@ class Server {
 
       await DB.checkDbConnection();
       try {
-        if (process.env.npm_config_reindex_blocks === 'true') { // Re-index requests
+        await databaseMigration.$initializeOrMigrateDatabase();
+        if (process.argv.slice(2).includes('--reindex-blocks') || process.env.npm_config_reindex_blocks === 'true') { // Re-index requests
           await databaseMigration.$blocksReindexingTruncate();
         }
-        await databaseMigration.$initializeOrMigrateDatabase();
       } catch (e) {
         throw new Error(e instanceof Error ? e.message : 'Error');
       }

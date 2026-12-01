@@ -47,7 +47,7 @@ class PoolsRepository {
           pools.name AS name,
           pools.link AS link,
           slug,
-          AVG(blocks_audits.match_rate) AS avgMatchRate,
+          AVG(COALESCE(blocks.health, blocks_audits.match_rate)) AS avgMatchRate,
           AVG((CAST(blocks.fees as SIGNED) - CAST(blocks_audits.expected_fees as SIGNED)) / NULLIF(CAST(blocks_audits.expected_fees as SIGNED), 0)) AS avgFeeDelta,
           unique_id as poolUniqueId
       FROM blocks
@@ -81,7 +81,7 @@ class PoolsRepository {
       return `
         COUNT(CASE WHEN ${inWindow} THEN blocks.height END) AS \`blockCount_${label}\`,
         COUNT(CASE WHEN ${inWindow} AND blocks.tx_count = 1 THEN 1 END) AS \`emptyBlocks_${label}\`,
-        AVG(CASE WHEN ${inWindow} THEN blocks_audits.match_rate END) AS \`avgMatchRate_${label}\`,
+        AVG(CASE WHEN ${inWindow} THEN COALESCE(blocks.health, blocks_audits.match_rate) END) AS \`avgMatchRate_${label}\`,
         AVG(CASE WHEN ${inWindow} THEN ${feeDelta} END) AS \`avgFeeDelta_${label}\``;
     }).join(',');
 

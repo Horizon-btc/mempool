@@ -54,7 +54,7 @@ export class PoolComponent implements OnInit, OnDestroy {
   blocks: BlockExtended[] = [];
   slug: string = undefined;
 
-  auditAvailable = false;
+  healthAvailable = false;
 
   loadMoreSubject: BehaviorSubject<number> = new BehaviorSubject(this.blocks[this.blocks.length - 1]?.height);
 
@@ -68,7 +68,7 @@ export class PoolComponent implements OnInit, OnDestroy {
     private seoService: SeoService,
     public amountShortenerPipe: AmountShortenerPipe,
   ) {
-    this.auditAvailable = this.stateService.env.AUDIT;
+    this.healthAvailable = this.stateService.env.MINING_DASHBOARD;
   }
 
   ngOnInit(): void {

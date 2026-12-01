@@ -103,14 +103,14 @@
                       <tr>
                         <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.reward">Reward</th>
                         <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.hashrate">Hashrate (24h)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="latest-blocks.avg_health" *ngIf="auditAvailable">Avg Health</th>
+                        <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="latest-blocks.avg_health" *ngIf="healthAvailable">Avg Health</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
                       <td class="text-center" style="padding: 0.1rem;"><app-amount [satoshis]="poolStats.totalReward" digitsInfo="1.0-0" [noFiat]="true" [ignoreViewMode]="true"></app-amount></td>
                       <td class="text-center" style="padding: 0.1rem;">{{ poolStats.estimatedHashrate | amountShortener : 3 : 'H/s' : false : true }}</td>
-                      <td class="text-center" style="padding: 0.1rem;" *ngIf="auditAvailable; else emptyTd"><span class="health-badge badge" [class.bg-success]="poolStats.avgBlockHealth >= 99"
+                      <td class="text-center" style="padding: 0.1rem;" *ngIf="healthAvailable; else emptyTd"><span class="health-badge badge" [class.bg-success]="poolStats.avgBlockHealth >= 99"
                           [class.bg-warning]="poolStats.avgBlockHealth >= 75 && poolStats.avgBlockHealth < 99" [class.bg-danger]="poolStats.avgBlockHealth < 75"
                           *ngIf="poolStats.avgBlockHealth != null; else nullHealth">{{ poolStats.avgBlockHealth }}%</span>
                           <ng-template #nullHealth>
@@ -320,9 +320,9 @@
         <th class="timestamp" i18n="latest-blocks.timestamp">Timestamp</th>
         <th class="mined" i18n="latest-blocks.mined">Mined</th>
         <th class="coinbase text-start" i18n="latest-blocks.coinbasetag">Coinbase tag</th>
-        <th *ngIf="auditAvailable" class="health text-end" i18n="latest-blocks.health">Health</th>
+        <th *ngIf="healthAvailable" class="health text-end" i18n="latest-blocks.health">Health</th>
         <th class="reward text-end" i18n="latest-blocks.reward">Reward</th>
-        <th *ngIf="!auditAvailable" class="fees text-end" i18n="latest-blocks.fees">Fees</th>
+        <th *ngIf="!healthAvailable" class="fees text-end" i18n="latest-blocks.fees">Fees</th>
         <th class="txs text-end" i18n="dashboard.txs">TXs</th>
         <th class="size" i18n="latest-blocks.size">Size</th>
       </thead>
@@ -342,7 +342,7 @@
               {{ block.extras.coinbaseRaw | hex2ascii }}
             </span>
           </td>
-          <td *ngIf="auditAvailable" class="health text-end">
+          <td *ngIf="healthAvailable" class="health text-end">
             <a
               class="health-badge badge"
               [class.bg-success]="block.extras.matchRate >= 99"
@@ -359,7 +359,7 @@
           <td class="reward text-end">
             <app-amount [satoshis]="block.extras.reward" digitsInfo="1.2-2" [noFiat]="true" [ignoreViewMode]="true"></app-amount>
           </td>
-          <td *ngIf="!auditAvailable" class="fees text-end">
+          <td *ngIf="!healthAvailable" class="fees text-end">
             <app-amount [satoshis]="block.extras.totalFees" digitsInfo="1.2-2" [noFiat]="true" [ignoreViewMode]="true"></app-amount>
           </td>
           <td class="txs text-end">
@@ -492,7 +492,7 @@
                       <tr>
                         <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.total-reward">Reward</th>
                         <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.estimated">Hashrate (24h)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.luck" *ngIf="auditAvailable">Avg Health</th>
+                        <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.luck" *ngIf="healthAvailable">Avg Health</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -503,7 +503,7 @@
                       <td class="text-center" style="padding: 0.1rem;">
                         <div class="skeleton-loader data"></div>
                       </td>
-                      <td class="text-center" style="padding: 0.1rem;" *ngIf="auditAvailable; else emptyTd">
+                      <td class="text-center" style="padding: 0.1rem;" *ngIf="healthAvailable; else emptyTd">
                         <div class="skeleton-loader data"></div>
                       </td>
                       </tr>
@@ -519,7 +519,7 @@
                       <tr>
                         <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.total-reward">Reward</th>
                         <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.estimated">Hashrate (24h)</th>
-                        <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.luck" *ngIf="auditAvailable">Avg Health</th>
+                        <th scope="col" class="data-title clip text-center" style="width: 33%; padding: 0.1rem;" i18n="mining.luck" *ngIf="healthAvailable">Avg Health</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -530,7 +530,7 @@
                       <td class="text-center" style="padding: 0.1rem;">
                         <div class="skeleton-loader data"></div>
                       </td>
-                      <td class="text-center" style="padding: 0.1rem;" *ngIf="auditAvailable; else emptyTd">
+                      <td class="text-center" style="padding: 0.1rem;" *ngIf="healthAvailable; else emptyTd">
                         <div class="skeleton-loader data"></div>
                       </td>
                       </tr>
