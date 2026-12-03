@@ -209,6 +209,10 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
       };
     }
 
+    const DIFFICULTY_MULTIPLIER = 600; // Seconds per block
+    let minHashrate = 0;
+    let maxHashrate = 0;
+
     this.chartOptions = {
       title: title,
       animation: false,
@@ -259,7 +263,7 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
             if (tick.seriesIndex === 0) { // Hashrate
               hashrateString = `${tick.marker} ${tick.seriesName}: ${this.amountShortenerPipe.transform(tick.data[1], 3, 'H/s', false, true)}<br>`;
             } else if (tick.seriesIndex === 1) { // Difficulty
-              const difficulty = tick.data[1];
+              const difficulty = tick.data[1] * DIFFICULTY_MULTIPLIER;
               if (difficulty === null) {
                 difficultyString = `${tick.marker} ${tick.seriesName}: No data<br>`;
               } else {
@@ -332,10 +336,10 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
           min: (value) => {
             const selectedPowerOfTen: any = selectPowerOfTen(value.min);
             const newMin = Math.floor(value.min / selectedPowerOfTen.divider / 10);
-            return newMin * selectedPowerOfTen.divider * 10;
+            return minHashrate = newMin * selectedPowerOfTen.divider * 10;
           },
           max: (value) => {
-            return value.max;
+            return maxHashrate = value.max;
           },
           type: 'value',
           axisLabel: {
@@ -357,20 +361,8 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
         {
           type: 'value',
           position: 'right',
-          min: (value) => {
-            const firstYAxisMin = this.chartInstance.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[0];
-            if (firstYAxisMin === Infinity) {
-              return value.min;
-            }
-            const selectedPowerOfTen: any = selectPowerOfTen(firstYAxisMin);
-            const newMin = Math.floor(firstYAxisMin / selectedPowerOfTen.divider / 10);
-            return 600 / 2 ** 32 * newMin * selectedPowerOfTen.divider * 10;
-          },
-          max: (value) => {
-            const firstYAxisMax = this.chartInstance.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[1];
-            const scaledMax = 600 / 2 ** 32 * firstYAxisMax;
-            return Math.max(scaledMax, value.max);
-          },
+          min: () => minHashrate * DIFFICULTY_MULTIPLIER,
+          max: () => maxHashrate * DIFFICULTY_MULTIPLIER,
           axisLabel: {
             color: 'rgb(110, 112, 121)',
             formatter: (val): string => {
@@ -390,7 +382,6 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
       series: data.hashrates.length === 0 ? [] : [
         {
           zlevel: 0,
-          yAxisIndex: 0,
           name: $localize`:@@79a9dc5b1caca3cbeb1733a19515edacc5fc7920:Hashrate`,
           showSymbol: false,
           symbol: 'none',
@@ -402,11 +393,10 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
         },
         {
           zlevel: 1,
-          yAxisIndex: 1,
           name: $localize`:@@25148835d92465353fc5fe8897c27d5369978e5a:Difficulty`,
           showSymbol: false,
           symbol: 'none',
-          data: data.difficulty,
+          data: data.difficulty.map(([t, d]) => [t, d / DIFFICULTY_MULTIPLIER]),
           type: 'line',
           lineStyle: {
             width: 3,
