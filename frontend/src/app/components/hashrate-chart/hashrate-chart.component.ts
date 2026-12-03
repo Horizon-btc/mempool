@@ -263,11 +263,11 @@ export class HashrateChartComponent implements OnInit, OnDestroy {
             if (tick.seriesIndex === 0) { // Hashrate
               hashrateString = `${tick.marker} ${tick.seriesName}: ${this.amountShortenerPipe.transform(tick.data[1], 3, 'H/s', false, true)}<br>`;
             } else if (tick.seriesIndex === 1) { // Difficulty
-              const difficulty = tick.data[1] * DIFFICULTY_MULTIPLIER;
+              const difficulty = tick.data[1];
               if (difficulty === null) {
                 difficultyString = `${tick.marker} ${tick.seriesName}: No data<br>`;
               } else {
-                difficultyString = `${tick.marker} ${tick.seriesName}: ${this.amountShortenerPipe.transform(tick.data[1], 2, '', false)}<br>`;
+                difficultyString = `${tick.marker} ${tick.seriesName}: ${this.amountShortenerPipe.transform(tick.data[1] * DIFFICULTY_MULTIPLIER, 2, '', false)}<br>`;
               }
             } else if (tick.seriesIndex === 2) { // Hashrate MA
               hashrateStringMA = `${tick.marker} ${tick.seriesName}: ${this.amountShortenerPipe.transform(tick.data[1], 3, 'H/s', false, true)}<br>`;
