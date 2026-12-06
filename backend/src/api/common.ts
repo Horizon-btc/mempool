@@ -447,7 +447,7 @@ export class Common {
   };
   static MAX_DATACARRIER_BYTES = 83;
 
-  // From the BLAKE2b fork onwards, the mainnet fiat price is the BTCB2/USDC price from neoxa.exchange
+  // From the BLAKE2b fork onwards, the mainnet fiat price is the XBT price from xbt.live
   static NEOXA_PRICE_START_HEIGHT = 961_640;
   static isStandardOpReturn(bytes: number, outputs: number,height?: number): boolean {
     if (
