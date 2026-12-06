@@ -9,7 +9,7 @@ import CoinbaseApi from './price-feeds/coinbase-api';
 import GeminiApi from './price-feeds/gemini-api';
 import KrakenApi from './price-feeds/kraken-api';
 import FreeCurrencyApi from './price-feeds/free-currency-api';
-import NeoxaApi from './price-feeds/neoxa-api';
+import XbtLiveApi from './price-feeds/xbt-live-api';
 import bitcoinApi from '../api/bitcoin/bitcoin-api-factory';
 import { Common } from '../api/common';
 
@@ -65,8 +65,8 @@ class PriceUpdater {
   private lastTimeConversionsRatesFetched: number = 0;
   private latestConversionsRatesFromFeed: ConversionRates = { USD: -1 };
   private ratesChangedCallback: ((rates: ApiPrice) => void) | undefined;
-  private neoxaFeed: PriceFeed = new NeoxaApi();
-  private neoxaStartTime: number | null = null; // Timestamp of block NEOXA_PRICE_START_HEIGHT, once mined
+  private xbtFeed: PriceFeed = new XbtLiveApi();
+  private xbtStartTime: number | null = null; // Timestamp of block NEOXA_PRICE_START_HEIGHT, once mined
 
   constructor() {
     this.latestPrices = this.getEmptyPricesObj();
@@ -175,7 +175,7 @@ class PriceUpdater {
     }
 
     try {
-      await this.$updateNeoxaStartTime();
+      await this.$updateXbtStartTime();
     } catch (e) {
       // Without it we cannot tell whether BTC prices are still valid, so we wait for the next run
       logger.err(`Cannot get block #${Common.NEOXA_PRICE_START_HEIGHT} timestamp, skipping price update. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
@@ -200,13 +200,13 @@ class PriceUpdater {
   }
 
   /**
-   * Find the timestamp of block NEOXA_PRICE_START_HEIGHT, from which prices come from neoxa.exchange
+   * Find the timestamp of block NEOXA_PRICE_START_HEIGHT, from which prices come from xbt.live
    * Stays null until that block is mined (and on other networks)
    *
    * @asyncUnsafe
    */
-  private async $updateNeoxaStartTime(): Promise<void> {
-    if (this.neoxaStartTime !== null || config.MEMPOOL.NETWORK !== 'mainnet') {
+  private async $updateXbtStartTime(): Promise<void> {
+    if (this.xbtStartTime !== null || config.MEMPOOL.NETWORK !== 'mainnet') {
       return;
     }
     const tip = await bitcoinApi.$getBlockHeightTip();
@@ -214,23 +214,23 @@ class PriceUpdater {
       return;
     }
     const block = await bitcoinApi.$getBlock(await bitcoinApi.$getBlockHash(Common.NEOXA_PRICE_START_HEIGHT));
-    this.neoxaStartTime = block.timestamp;
-    logger.info(`Using neoxa.exchange BTCB2/USDC price from block #${Common.NEOXA_PRICE_START_HEIGHT} (${new Date(block.timestamp * 1000).toISOString()})`, logger.tags.mining);
+    this.xbtStartTime = block.timestamp;
+    logger.info(`Using xbt.live XBT price from block #${Common.NEOXA_PRICE_START_HEIGHT} (${new Date(block.timestamp * 1000).toISOString()})`, logger.tags.mining);
   }
 
   /**
-   * Neoxa only quotes USD(C), so other currencies are derived using the BTC exchange rates,
-   * i.e. BTCB2/EUR = BTCB2/USD * BTC/EUR / BTC/USD
+   * xbt.live quotes the main currencies directly. A currency it does not quote is derived
+   * from its USD price and the BTC exchange rates, i.e. XBT/EUR = XBT/USD * BTC/EUR / BTC/USD.
+   * History only includes USD, so every other currency takes that path.
    */
-  private getNeoxaPrices(btcPrices: ApiPrice, neoxaUsd: number): Partial<ApiPrice> {
+  private getXbtPrices(btcPrices: ApiPrice, xbtPrices: { [currency: string]: number }): Partial<ApiPrice> {
     const prices: Partial<ApiPrice> = {};
+    const xbtUsd = xbtPrices.USD;
     for (const currency of this.currencies) {
-      if (!(neoxaUsd > 0)) {
-        prices[currency] = -1;
-      } else if (currency === 'USD') {
-        prices[currency] = Math.round(neoxaUsd * 100) / 100;
-      } else if (btcPrices.USD > 0 && btcPrices[currency] > 0) {
-        prices[currency] = Math.round(neoxaUsd * btcPrices[currency] / btcPrices.USD * 100) / 100;
+      if (xbtPrices[currency] > 0) {
+        prices[currency] = Math.round(xbtPrices[currency] * 100) / 100;
+      } else if (currency !== 'USD' && xbtUsd > 0 && btcPrices.USD > 0 && btcPrices[currency] > 0) {
+        prices[currency] = Math.round(xbtUsd * btcPrices[currency] / btcPrices.USD * 100) / 100;
       } else {
         prices[currency] = -1;
       }
@@ -316,15 +316,20 @@ class PriceUpdater {
       newPrices[currency] = prices.length === 0 ? -1 : Math.round(getMedian(prices));
     }
 
-    if (this.neoxaStartTime !== null) {
-      let neoxaUsd = -1;
-      try {
-        neoxaUsd = await this.neoxaFeed.$fetchPrice('USD');
-        logger.debug(`${this.neoxaFeed.name} BTCB2/USD price: ${neoxaUsd}`, logger.tags.mining);
-      } catch (e) {
-        logger.debug(`Could not fetch BTCB2/USD price at ${this.neoxaFeed.name}. Reason: ${(e instanceof Error ? e.message : e)}`, logger.tags.mining);
+    if (this.xbtStartTime !== null) {
+      const xbtPrices: { [currency: string]: number } = {};
+      for (const currency of this.currencies) {
+        xbtPrices[currency] = -1;
       }
-      Object.assign(newPrices, this.getNeoxaPrices(newPrices, neoxaUsd));
+      try {
+        for (const currency of this.currencies) {
+          xbtPrices[currency] = await this.xbtFeed.$fetchPrice(currency);
+        }
+        logger.debug(`${this.xbtFeed.name} XBT/USD price: ${xbtPrices.USD}`, logger.tags.mining);
+      } catch (e) {
+        logger.debug(`Could not fetch XBT price at ${this.xbtFeed.name}. Reason: ${(e instanceof Error ? e.message : e)}`, logger.tags.mining);
+      }
+      Object.assign(newPrices, this.getXbtPrices(newPrices, xbtPrices));
     }
 
     for (const currency of this.currencies) {
@@ -402,8 +407,8 @@ class PriceUpdater {
       logger.debug(`Inserted ${insertedCount} MtGox USD weekly price history into db`, logger.tags.mining);
     }
 
-    // Insert Kraken weekly prices (BTC prices are not valid past the neoxa start time)
-    await new KrakenApi().$insertHistoricalPrice(this.neoxaStartTime);
+    // Insert Kraken weekly prices (BTC prices are not valid past the xbt.live start time)
+    await new KrakenApi().$insertHistoricalPrice(this.xbtStartTime);
 
     // Insert missing recent hourly prices
     await this.$insertMissingRecentPrices('day');
@@ -459,17 +464,17 @@ class PriceUpdater {
       }
     }
 
-    // Past the neoxa start time, USD comes from neoxa.exchange and BTC prices are only used for the other currencies
-    let neoxaHistory: PriceHistory = {};
-    if (this.neoxaStartTime !== null) {
+    // Past the xbt.live start time, USD comes from xbt.live and BTC prices are only used for currencies it does not quote
+    let xbtHistory: PriceHistory = {};
+    if (this.xbtStartTime !== null) {
       try {
-        neoxaHistory = await this.neoxaFeed.$fetchRecentPrice(this.currencies, type);
+        xbtHistory = await this.xbtFeed.$fetchRecentPrice(this.currencies, type);
       } catch (e) {
-        logger.err(`Cannot fetch ${type === 'day' ? 'dai' : 'hour'}ly historical price from ${this.neoxaFeed.name}. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
+        logger.err(`Cannot fetch ${type === 'day' ? 'dai' : 'hour'}ly historical price from ${this.xbtFeed.name}. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
       }
-      for (const time in neoxaHistory) {
+      for (const time in xbtHistory) {
         const timestamp = parseInt(time, 10);
-        if (timestamp >= this.neoxaStartTime && !existingPriceTimes.has(timestamp) && grouped[time] === undefined) {
+        if (timestamp >= this.xbtStartTime && !existingPriceTimes.has(timestamp) && grouped[time] === undefined) {
           grouped[time] = {
             USD: [], EUR: [], GBP: [], CAD: [], CHF: [], AUD: [], JPY: []
           };
@@ -487,12 +492,12 @@ class PriceUpdater {
         }
         prices[currency] = Math.round(getMedian(grouped[time][currency]));
       }
-      if (this.neoxaStartTime !== null && parseInt(time, 10) >= this.neoxaStartTime) {
-        const neoxaUsd = neoxaHistory[time]?.USD ?? -1;
-        if (!(neoxaUsd > 0)) {
-          continue; // Never save a BTC price past the neoxa start time
+      if (this.xbtStartTime !== null && parseInt(time, 10) >= this.xbtStartTime) {
+        const xbtUsd = xbtHistory[time]?.USD ?? -1;
+        if (!(xbtUsd > 0)) {
+          continue; // Never save a BTC price past the xbt.live start time
         }
-        Object.assign(prices, this.getNeoxaPrices(prices, neoxaUsd));
+        Object.assign(prices, this.getXbtPrices(prices, { USD: xbtUsd }));
       }
       await PricesRepository.$savePrices(parseInt(time, 10), prices);
       ++totalInserted;
