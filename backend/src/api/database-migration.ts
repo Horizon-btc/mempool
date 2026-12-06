@@ -1526,6 +1526,20 @@ class DatabaseMigration {
       queries.push(`ALTER TABLE blocks ADD INDEX (height)`);
     }
 
+    if (version < 121 && config.MEMPOOL.NETWORK === 'mainnet') {
+      // Prices since the BLAKE2b fork were taken from neoxa.exchange. Drop them so the price updater refills from xbt.live
+      queries.push(`
+        DELETE prices FROM prices
+        JOIN blocks ON blocks.height = ${Common.NEOXA_PRICE_START_HEIGHT} AND blocks.stale = 0
+        WHERE prices.time >= blocks.blockTimestamp
+      `);
+      queries.push(`
+        DELETE blocks_prices FROM blocks_prices
+        LEFT JOIN prices ON prices.id = blocks_prices.price_id
+        WHERE prices.id IS NULL
+      `);
+    }
+
     return queries;
   }
 
