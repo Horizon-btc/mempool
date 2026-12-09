@@ -39,8 +39,6 @@ class Mining {
   public reindexHashrateRequested = false;
   public reindexDifficultyAdjustmentRequested = false;
   private static readonly RESYNC_MS = 600000;
-  /** How many DATUM miners each pool reports; the rest are folded into the pool's remainder */
-  private static readonly MAX_MINERS_PER_POOL = 20;
   private poolsStatsCache: MiningStatsCache<PoolsStats> = new MiningStatsCache('poolsStats', this.$queryAllPoolsStats.bind(this), Mining.RESYNC_MS);
   private poolsHistoricalHashrateCache: MiningStatsCache<any[]> = new MiningStatsCache('poolsHistoricalHashrate', this.$queryAllPoolsHashrate.bind(this), Mining.RESYNC_MS);
 
@@ -151,12 +149,10 @@ class Mining {
   }
 
   /**
-   * Index a window's miners by pool, keeping only the biggest few of each.
+   * Index a window's miners by pool.
    *
-   * A DATUM pool can have hundreds of gateways over a long window, and the ranking only draws
-   * the largest of them, so the tail is left out of the response rather than shipped and
-   * discarded. `blockCount` still counts every gateway block, so the frontend can tell the
-   * miners it was not sent apart from the blocks the pool built itself.
+   * Every gateway is included, biggest first. `blockCount` is the sum of those blocks, which
+   * is what the chart compares with the pool's own block count.
    */
   private groupMinersByPool(miners: MinerInfo[]): Map<number, { miners: PoolMinerStats[], blockCount: number }> {
     const byPool: Map<number, { miners: PoolMinerStats[], blockCount: number }> = new Map();
@@ -167,9 +163,7 @@ class Mining {
         pool = { miners: [], blockCount: 0 };
         byPool.set(miner.poolId, pool);
       }
-      if (pool.miners.length < Mining.MAX_MINERS_PER_POOL) {
-        pool.miners.push({ name: miner.name, blockCount: miner.blockCount });
-      }
+      pool.miners.push({ name: miner.name, blockCount: miner.blockCount });
       pool.blockCount += miner.blockCount;
     }
 
