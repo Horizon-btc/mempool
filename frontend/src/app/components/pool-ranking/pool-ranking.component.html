@@ -1,6 +1,6 @@
 <app-indexing-progress *ngIf="!widget" [showNetworkHashrate]="false" [showPoolsHashrate]="false"></app-indexing-progress>
 
-<div [class]="widget === false ? 'full-container' : ''">
+<div [class]="widget === false ? (nested ? 'full-container chart-only' : 'full-container') : ''">
 
   <div *ngIf="widget">
     <div class="pool-distribution" *ngIf="(miningStatsObservable$ | async) as miningStats; else loadingReward">
@@ -33,7 +33,8 @@
 
   <div class="card-header" *ngIf="!widget">
     <div class="d-flex d-md-table-cell align-items-baseline">
-      <span i18n="mining.pools">Pools Ranking</span>
+      <span *ngIf="!nested" i18n="mining.pools">Pools Ranking</span>
+      <span *ngIf="nested" i18n="@@mining.pools-miners">Pools & Miners</span>
       <button class="btn p-0 ps-2" style="margin: 0 0 4px 0px" (click)="onSaveChart()">
         <fa-icon [icon]="['fas', 'download']" [fixedWidth]="true"></fa-icon>
       </button>
@@ -41,57 +42,59 @@
     <form [formGroup]="radioGroupForm" class="formRadioGroup" *ngIf="!widget && (miningStatsObservable$ | async) as stats">
       <div class="btn-group" role="group" name="radioBasic">
         <ng-container *ngIf="stats.totalBlockCount >= 144">
-          <input type="radio" class="btn-check" id="mining-24h" [value]="'24h'" fragment="24h" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'24h'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-24h" [value]="'24h'" fragment="24h" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'24h'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-24h">24h</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 432">
-          <input type="radio" class="btn-check" id="mining-3d" [value]="'3d'" fragment="3d" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'3d'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-3d" [value]="'3d'" fragment="3d" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'3d'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-3d">3D</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 1008">
-          <input type="radio" class="btn-check" id="mining-1w" [value]="'1w'" fragment="1w" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'1w'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-1w" [value]="'1w'" fragment="1w" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'1w'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-1w">1W</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 4320">
-          <input type="radio" class="btn-check" id="mining-1m" [value]="'1m'" fragment="1m" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'1m'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-1m" [value]="'1m'" fragment="1m" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'1m'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-1m">1M</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 12960">
-          <input type="radio" class="btn-check" id="mining-3m" [value]="'3m'" fragment="3m" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'3m'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-3m" [value]="'3m'" fragment="3m" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'3m'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-3m">3M</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 25920">
-          <input type="radio" class="btn-check" id="mining-6m" [value]="'6m'" fragment="6m" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'6m'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-6m" [value]="'6m'" fragment="6m" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'6m'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-6m">6M</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 52560">
-          <input type="radio" class="btn-check" id="mining-1y" [value]="'1y'" fragment="1y" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'1y'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-1y" [value]="'1y'" fragment="1y" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'1y'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-1y">1Y</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 105120">
-          <input type="radio" class="btn-check" id="mining-2y" [value]="'2y'" fragment="2y" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'2y'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-2y" [value]="'2y'" fragment="2y" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'2y'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-2y">2Y</label>
         </ng-container>
         <ng-container *ngIf="stats.totalBlockCount >= 157680">
-          <input type="radio" class="btn-check" id="mining-3y" [value]="'3y'" fragment="3y" [routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'3y'" formControlName="dateSpan">
+          <input type="radio" class="btn-check" id="mining-3y" [value]="'3y'" fragment="3y" [routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'3y'" formControlName="dateSpan">
           <label class="btn btn-primary btn-sm" for="mining-3y">3Y</label>
         </ng-container>
-        <input type="radio" class="btn-check" id="mining-all" [value]="'all'" fragment="all"[routerLink]="['/graphs/mining/pools' | relativeUrl]" [attr.data-cy]="'all'" formControlName="dateSpan">
+        <input type="radio" class="btn-check" id="mining-all" [value]="'all'" fragment="all"[routerLink]="[chartPath | relativeUrl]" [attr.data-cy]="'all'" formControlName="dateSpan">
         <label class="btn btn-primary btn-sm" for="mining-all"><span i18n>All</span></label>
       </div>
     </form>
   </div>
 
   <div [class]="!widget ? '' : 'pb-0'" class="container pb-lg-0">
-    <div [class]="widget ? 'chart-widget' : 'chart'" *browserOnly [style]="{ height: widget ? (height + 'px') : null, opacity: isLoading ? 0.5 : 1 }" echarts [initOpts]="chartInitOptions" [options]="chartOptions"
-      (chartInit)="onChartInit($event)">
+    <div [class.chart-nested-scroll]="nested">
+      <div [class]="widget ? 'chart-widget' : (nested ? 'chart chart-nested' : 'chart')" *browserOnly [style]="{ height: widget ? (height + 'px') : null, opacity: isLoading ? 0.5 : 1 }" echarts [initOpts]="chartInitOptions" [options]="chartOptions"
+        (chartInit)="onChartInit($event)">
+      </div>
     </div>
 
     <div class="text-center loadingGraphs" *ngIf="!stateService.isBrowser || isLoading">
       <div class="spinner-border text-light"></div>
     </div>
 
-    <table *ngIf="widget === false" class="table table-borderless text-center pools-table" [style]="{opacity: isLoading ? 0.5 : 1}">
+    <table *ngIf="widget === false && !nested" class="table table-borderless text-center pools-table" [style]="{opacity: isLoading ? 0.5 : 1}">
       <thead>
         <tr>
           <th class="d-none d-md-table-cell" i18n="mining.rank">Rank</th>
