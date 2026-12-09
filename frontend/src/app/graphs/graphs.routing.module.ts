@@ -130,6 +130,11 @@ const routes: Routes = [
             component: PoolRankingComponent,
           },
           {
+            path: 'mining/pools-miners',
+            data: { networks: ['bitcoin'], nested: true },
+            component: PoolRankingComponent,
+          },
+          {
             path: 'mining/block-fees',
             data: { networks: ['bitcoin'] },
             component: BlockFeesGraphComponent,
