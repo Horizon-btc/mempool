@@ -12,6 +12,7 @@ import { originalChartColors as chartColors, poolsColor } from '@app/app.constan
 import { RelativeUrlPipe } from '@app/shared/pipes/relative-url/relative-url.pipe';
 import { download } from '@app/shared/graphs.utils';
 import { isMobile } from '@app/shared/common.utils';
+import { SinglePoolStats } from '@interfaces/node-api.interface';
 
 interface PoolBlockPart {
   name: string;
@@ -22,9 +23,7 @@ interface PoolBlockPart {
 /** One arc band of a pool's slice: the blocks one DATUM miner built templates for */
 interface MinerBand {
   name: string;
-  blockCount: number;
-  poolName: string;
-  poolShare: string;
+  tooltip: { formatter: () => string };
   color: string;
   /** Where the band sits around the pie, as a share of a full turn from twelve o'clock */
   startAngle: number;
@@ -270,7 +269,7 @@ export class PoolRankingComponent implements OnInit {
       data: 9999 as any,
     } as PieSeriesOption);
 
-    return { pools: data, bands: this.generateMinerBands(data, sources) };
+    return { pools: data, bands: this.generateMinerBands(data, sources, miningStats.miningUnits.hashrateUnit) };
   }
 
   /**
@@ -281,7 +280,7 @@ export class PoolRankingComponent implements OnInit {
    * measures each slice the way the pie itself does: from twelve o'clock, clockwise, each slice
    * taking its value's share of that total.
    */
-  private generateMinerBands(pies: object[], sources: ({ pool, color: string } | null)[]): MinerBand[] {
+  private generateMinerBands(pies: object[], sources: ({ pool, color: string } | null)[], hashrateUnit: string): MinerBand[] {
     const total = pies.reduce((sum, pie) => sum + (parseFloat(pie['value']) || 0), 0);
     if (!total) {
       return [];
@@ -297,7 +296,7 @@ export class PoolRankingComponent implements OnInit {
 
       const source = sources[i];
       if (source) {
-        bands.push(...this.generateSliceBands(source.pool, source.color, startAngle, endAngle));
+        bands.push(...this.generateSliceBands(source.pool, source.color, startAngle, endAngle, hashrateUnit));
       }
     });
 
@@ -355,7 +354,7 @@ export class PoolRankingComponent implements OnInit {
     return { parts, namedMiners: miners.length };
   }
 
-  private generateSliceBands(pool, poolColor: string, startAngle: number, endAngle: number): MinerBand[] {
+  private generateSliceBands(pool: SinglePoolStats, poolColor: string, startAngle: number, endAngle: number, hashrateUnit: string): MinerBand[] {
     const { parts, namedMiners } = this.partitionPoolBlocks(pool);
     if (!namedMiners || !pool.blockCount || endAngle <= startAngle) {
       return [];
@@ -374,9 +373,7 @@ export class PoolRankingComponent implements OnInit {
       share += band.blockCount / totalBlocks;
       return {
         name: band.name,
-        blockCount: band.blockCount,
-        poolName: pool.name,
-        poolShare: (100 * band.blockCount / pool.blockCount).toFixed(1),
+        tooltip: { formatter: () => this.minerTooltip(band.name, band.blockCount, pool, hashrateUnit) },
         // lightest on the rim, matching the outward climb by size
         color: this.bandColor(poolColor, darkest + (i / Math.max(ordered.length - 1, 1)) * (lightest - darkest)),
         startAngle,
@@ -759,7 +756,7 @@ export class PoolRankingComponent implements OnInit {
       tooltip: this.sliceTooltip(() => (
         solePool
           ? this.poolTooltip(pool, miningStats)
-          : this.minerTooltip(slice.name, slice.blockCount, pool)
+          : this.minerTooltip(slice.name, slice.blockCount, pool, miningStats.miningUnits.hashrateUnit)
       )),
     }));
   }
@@ -802,25 +799,28 @@ export class PoolRankingComponent implements OnInit {
     };
   }
 
-  private poolTooltip(pool, miningStats): string {
+  private hashrateTooltipLine(pool: SinglePoolStats, unit: string, poolShare = 1): string {
+    const hashrate = {
+      '24h': pool.lastEstimatedHashrate,
+      '3d': pool.lastEstimatedHashrate3d,
+      '1w': pool.lastEstimatedHashrate1w,
+    }[this.miningWindowPreference];
+    return Number.isFinite(hashrate) ? `${(hashrate * poolShare).toFixed(2)} ${unit}<br>` : '';
+  }
+
+  private poolTooltip(pool: SinglePoolStats, miningStats: MiningStats): string {
     const i = pool.blockCount.toString();
-    if (['24h', '3d', '1w'].includes(this.miningWindowPreference)) {
-      let hashrate = pool.lastEstimatedHashrate;
-      if ('3d' === this.miningWindowPreference) { hashrate = pool.lastEstimatedHashrate3d; }
-      if ('1w' === this.miningWindowPreference) { hashrate = pool.lastEstimatedHashrate1w; }
-      return `<b style="color: white">${pool.name} (${pool.share}%)</b><br>` +
-        hashrate.toFixed(2) + ' ' + miningStats.miningUnits.hashrateUnit +
-        `<br>` + $localize`${ i }:INTERPOLATION: blocks`;
-    }
     return `<b style="color: white">${pool.name} (${pool.share}%)</b><br>` +
+      this.hashrateTooltipLine(pool, miningStats.miningUnits.hashrateUnit) +
       $localize`${ i }:INTERPOLATION: blocks`;
   }
 
-  private minerTooltip(name: string, blockCount: number, pool): string {
+  private minerTooltip(name: string, blockCount: number, pool: SinglePoolStats, hashrateUnit: string): string {
     const i = blockCount.toString();
-    const share = (100 * blockCount / pool.blockCount).toFixed(1);
+    const share = blockCount / pool.blockCount;
     return `<b style="color: white">${name}</b><br>` +
-      `${pool.name} · ${share}%<br>` +
+      `${pool.name} · ${(100 * share).toFixed(1)}%<br>` +
+      this.hashrateTooltipLine(pool, hashrateUnit, share) +
       $localize`${ i }:INTERPOLATION: blocks`;
   }
 
@@ -886,13 +886,6 @@ export class PoolRankingComponent implements OnInit {
           color: 'var(--tooltip-grey)',
         },
         borderColor: '#000',
-        formatter: (params) => {
-          const band = bands[params.dataIndex];
-          const i = band.blockCount.toString();
-          return `<b style="color: white">${band.name}</b><br>` +
-            `${band.poolName} · ${band.poolShare}%<br>` +
-            $localize`${ i }:INTERPOLATION: blocks`;
-        }
       },
     };
   }
