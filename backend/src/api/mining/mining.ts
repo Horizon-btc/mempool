@@ -30,8 +30,6 @@ class Mining {
 
   public reindexHashrateRequested = false;
   public reindexDifficultyAdjustmentRequested = false;
-  /** How many DATUM miners each pool reports; the rest are folded into the pool's remainder */
-  private static readonly MAX_MINERS_PER_POOL = 20;
 
   private genesisData: {
     timestamp: number,
@@ -180,9 +178,7 @@ class Mining {
         pool = { miners: [], blockCount: 0 };
         byPool.set(miner.poolId, pool);
       }
-      if (pool.miners.length < Mining.MAX_MINERS_PER_POOL) {
-        pool.miners.push({ name: miner.name, blockCount: miner.blockCount });
-      }
+      pool.miners.push({ name: miner.name, blockCount: miner.blockCount });
       pool.blockCount += miner.blockCount;
     }
 
