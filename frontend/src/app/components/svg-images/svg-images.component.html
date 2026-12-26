@@ -216,7 +216,7 @@
     </svg>
   </ng-container>
   <ng-container *ngSwitchCase="'bitcoin'">
-    <ng-component *ngTemplateOutlet="bitcoinLogo; context: {$implicit: '#f7931a', width, height, viewBox}"></ng-component>
+    <img src="/resources/bitcoingold.png" alt="" [attr.width]="width" [attr.height]="height" style="object-fit: cover; transform: scale(1.10)">
   </ng-container>
   <ng-container *ngSwitchCase="'signet'">
     <ng-component *ngTemplateOutlet="bitcoinLogo; context: {$implicit: '#b028aa', width, height, viewBox}"></ng-component>
