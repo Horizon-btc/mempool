@@ -175,7 +175,6 @@ class PoolsParser {
       }
 
       if (!addresses.length) {
-      if (!addresses.length) {
         return undefined;
       }
 
