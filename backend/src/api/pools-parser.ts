@@ -158,8 +158,28 @@ class PoolsParser {
     // DATUM pools are checked first, since their coinbases may also contain tags of the miner's own pool
     const sortedPools = pools.slice().sort((a, b) => (b.datum ? 1 : 0) - (a.datum ? 1 : 0));
 
-    for (let i = 0; i < sortedPools.length; ++i) {
-      if (addresses.length) {
+      // Coinbase tags are matched before addresses, across all pools. Pools that pay
+      // their miners directly in the coinbase carry miner payout addresses in
+      // `addresses`; without this split, a miner working at two such pools makes one
+      // of them capture the other's blocks.
+      for (let i = 0; i < sortedPools.length; ++i) {
+        const regexes: string[] = typeof sortedPools[i].regexes === 'string' ?
+          JSON.parse(sortedPools[i].regexes) : sortedPools[i].regexes;
+        for (let y = 0; y < regexes.length; ++y) {
+          const regex = new RegExp(regexes[y], 'i');
+          const match = asciiScriptSig.match(regex);
+          if (match !== null) {
+            return sortedPools[i];
+          }
+        }
+      }
+
+      if (!addresses.length) {
+      if (!addresses.length) {
+        return undefined;
+      }
+
+      for (let i = 0; i < sortedPools.length; ++i) {
         const poolAddresses: string[] = typeof sortedPools[i].addresses === 'string' ?
           JSON.parse(sortedPools[i].addresses) : sortedPools[i].addresses;
         for (let y = 0; y < poolAddresses.length; y++) {
@@ -168,17 +188,6 @@ class PoolsParser {
           }
         }
       }
-
-      const regexes: string[] = typeof sortedPools[i].regexes === 'string' ?
-        JSON.parse(sortedPools[i].regexes) : sortedPools[i].regexes;
-      for (let y = 0; y < regexes.length; ++y) {
-        const regex = new RegExp(regexes[y], 'i');
-        const match = asciiScriptSig.match(regex);
-        if (match !== null) {
-          return sortedPools[i];
-        }
-      }
-    }
   }
 
   /**
